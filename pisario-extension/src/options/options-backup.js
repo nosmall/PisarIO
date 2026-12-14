@@ -213,7 +213,7 @@ export function createBackupController({ onSettingsReplaced, notify }) {
         if (inspected.hasApiKeys) {
           setInlineAlert(
             importFileStatusEl,
-            `${summary} Upozornění: tento nešifrovaný soubor obsahuje čitelné API klíče — pro budoucí zálohy doporučujeme šifrovaný export.`,
+            `${summary} Upozornění: tento nešifrovaný soubor obsahuje čitelné API klíče – pro budoucí zálohy doporučujeme šifrovaný export.`,
             "warning"
           );
         } else {

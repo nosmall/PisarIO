@@ -120,7 +120,7 @@ function makeKeyEvent({
   };
 }
 
-describe("defaults.js — v1.2 konstanty, chytrý překlad CZ ↔ EN a výchozí pole", () => {
+describe("defaults.js – v1.2 konstanty, chytrý překlad CZ ↔ EN a výchozí pole", () => {
   it("exportuje v1.2 konstanty a výchozí readonlyResultMode", () => {
     assert.equal(ONBOARDING_STATE_STORAGE_KEY, "pisario_onboarding_state");
     assert.equal(SHORTCUT_INDEX_STORAGE_KEY, "pisario_shortcuts_index");
@@ -162,7 +162,7 @@ describe("defaults.js — v1.2 konstanty, chytrý překlad CZ ↔ EN a výchozí
   });
 });
 
-describe("shortcuts.js — parsování, normalizace, validace a kolize", () => {
+describe("shortcuts.js – parsování, normalizace, validace a kolize", () => {
   it("parsuje a normalizuje jednoduché i double-tap kombinace včetně aliasů", () => {
     assert.equal(normalizeShortcut("alt+t"), "Alt+T");
     assert.equal(normalizeShortcut("shift + alt + e"), "Alt+Shift+E");
@@ -267,7 +267,7 @@ describe("shortcuts.js — parsování, normalizace, validace a kolize", () => {
   });
 });
 
-describe("shortcuts.js — eventToKeyToken a createShortcutMatcher (double-tap, AltGr, repeat)", () => {
+describe("shortcuts.js – eventToKeyToken a createShortcutMatcher (double-tap, AltGr, repeat)", () => {
   it("preferuje fyzický evt.code (i na české klávesnici) a má bezpečný fallback na evt.key", () => {
     assert.equal(eventToKeyToken(makeKeyEvent({ code: "KeyC", key: "č", altKey: true })), "C");
     assert.equal(eventToKeyToken(makeKeyEvent({ code: "Digit1", key: "+", ctrlKey: true })), "1");
@@ -381,7 +381,7 @@ describe("shortcuts.js — eventToKeyToken a createShortcutMatcher (double-tap, 
   });
 });
 
-describe("config-schema.js & sync-codec.js — shortcut, readonlyMode, readonlyResultMode", () => {
+describe("config-schema.js & sync-codec.js – shortcut, readonlyMode, readonlyResultMode", () => {
   it("normalizuje shortcut a readonlyMode, validuje readonlyResultMode a maže kolidující zkratky", () => {
     const tplNormalized = normalizeTemplate({
       id: "custom",
@@ -470,7 +470,7 @@ describe("config-schema.js & sync-codec.js — shortcut, readonlyMode, readonlyR
   });
 });
 
-describe("storage.js — onboarding a nedestruktivní addMissingDefaultTemplates()", () => {
+describe("storage.js – onboarding a nedestruktivní addMissingDefaultTemplates()", () => {
   it("spravuje stav onboardingu a nedestruktivně doplňuje jen chybějící výchozí šablony", async () => {
     const mockLocal = createMockLocalStorage();
     const prevChrome = globalThis.chrome;
@@ -527,7 +527,7 @@ describe("storage.js — onboarding a nedestruktivní addMissingDefaultTemplates
   });
 });
 
-describe("manifest.json & background.js — pořadí skriptů, sanitizovaný index, onboarding a zprávy", () => {
+describe("manifest.json & background.js – pořadí skriptů, sanitizovaný index, onboarding a zprávy", () => {
   it("manifest.json definuje správné pořadí content skriptů pro v1.2", () => {
     const manifest = JSON.parse(fs.readFileSync(MANIFEST_PATH, "utf8"));
     assert.deepEqual(manifest.content_scripts[0].js, [

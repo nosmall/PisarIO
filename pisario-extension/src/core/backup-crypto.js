@@ -1,7 +1,7 @@
 /**
  * Čistý kryptografický modul (Pure Core) pro šifrované zálohy a volitelný E2E trezor API klíčů.
  * Využívá výhradně nativní Web Crypto API: PBKDF2-HMAC-SHA256 + AES-256-GCM (128bit tag, AAD).
- * Bez externích závislostí — funguje totožně v prohlížeči (MV3) i v Node.js 20+.
+ * Bez externích závislostí – funguje totožně v prohlížeči (MV3) i v Node.js 20+.
  */
 import { BACKUP_CRYPTO } from "./defaults.js";
 import { normalizeSettings } from "./config-schema.js";

@@ -39,7 +39,7 @@ const EXT_ROOT = path.resolve(__dirname, "..", "pisario-extension");
 const CHROME_BINARY = findChromiumBinary();
 
 describe(
-  "PísařIO v1.2 — Živé E2E CDP testy Průvodce (?wizard=1 i #btn-open-wizard) a více zkratek pod chrome-extension://",
+  "PísařIO v1.2 • Živé E2E CDP testy Průvodce (?wizard=1 i #btn-open-wizard) a více zkratek pod chrome-extension://",
   { skip: !CHROME_BINARY && "Nenalezen prohlížeč Chromium/Chrome/Edge." },
   () => {
     let extSession;
@@ -199,7 +199,7 @@ describe(
 );
 
 describe(
-  "PísařIO v1.2 — Živé E2E CDP testy content skriptů na testovací HTML stránce (Alt+C+C/AltGr, tažitelná bublina 📌, přímý překlad + ↩)",
+  "PísařIO v1.2 • Živé E2E CDP testy content skriptů na testovací HTML stránce (Alt+C+C/AltGr, tažitelná bublina 📌, přímý překlad + ↩)",
   { skip: !CHROME_BINARY && "Nenalezen prohlížeč Chromium/Chrome/Edge." },
   () => {
     let server;

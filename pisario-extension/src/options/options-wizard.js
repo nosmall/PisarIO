@@ -1,6 +1,6 @@
 /**
  * 5-krokový Průvodce nastavením (Onboarding Wizard) pro PísařIO v1.2.
- * Čistý DOM bez externích závislostí — kdykoliv znovu spustitelný z hlavičky bez ničení dat.
+ * Čistý DOM bez externích závislostí – kdykoliv znovu spustitelný z hlavičky bez ničení dat.
  */
 import { DEFAULT_TEMPLATES, LIMITS, PROFILE_PRESETS, READONLY_MODES } from "../core/defaults.js";
 import { isOpenRouterUrl, validateProfileBaseUrl } from "../core/domain-utils.js";
@@ -10,11 +10,11 @@ import { getSyncOverview, pullSettingsFromSync, setSyncEnabled, unlockEncryptedK
 import { createShortcutRecorder, evaluateShortcutCandidate } from "./options-templates.js";
 
 const STEPS = Object.freeze([
-  { id: 1, short: "Start", title: "Krok 1 z 5 — Vítej v PísařIO" },
-  { id: 2, short: "AI modely", title: "Krok 2 z 5 — AI připojení & Fallback" },
-  { id: 3, short: "Sync & Záloha", title: "Krok 3 z 5 — Záloha a synchronizace" },
-  { id: 4, short: "Šablony", title: "Krok 4 z 5 — Šablony, zkratky a čtení" },
-  { id: 5, short: "Vyzkoušet", title: "Krok 5 z 5 — Hotovo & Živé pískoviště" }
+  { id: 1, short: "Start", title: "Krok 1 z 5 • Vítej v PísařIO" },
+  { id: 2, short: "AI modely", title: "Krok 2 z 5 • AI připojení & Fallback" },
+  { id: 3, short: "Sync & Záloha", title: "Krok 3 z 5 • Záloha a synchronizace" },
+  { id: 4, short: "Šablony", title: "Krok 4 z 5 • Šablony, zkratky a čtení" },
+  { id: 5, short: "Vyzkoušet", title: "Krok 5 z 5 • Hotovo & Živé pískoviště" }
 ]);
 
 const SAMPLES = Object.freeze({
@@ -201,7 +201,7 @@ export function createWizardController({ getState, onSave, onSettingsReplaced, n
     } catch {
       // Neohrozí zavření
     }
-    if (completed) notify("Průvodce nastavením dokončen — PísařIO je připraveno k použití.", "success");
+    if (completed) notify("Průvodce nastavením dokončen – PísařIO je připraveno k použití.", "success");
   }
 
   function onGlobalKeyDown(evt) {
@@ -245,7 +245,7 @@ export function createWizardController({ getState, onSave, onSettingsReplaced, n
 
     const feedback = el("div", { className: "inline-alert", hidden: true });
     const cloudInfo = !syncOverview?.available
-      ? "Prohlížeč neposkytuje chrome.storage.sync — použij import ze souboru níže."
+      ? "Prohlížeč neposkytuje chrome.storage.sync – použij import ze souboru níže."
       : hasCloud
         ? `Nalezena cloudová kopie (${formatDate(syncOverview.cloud.updatedAt) || "uloženo v účtu prohlížeče"}).`
         : "V účtu prohlížeče zatím není uložena žádná cloudová kopie.";
@@ -371,7 +371,7 @@ export function createWizardController({ getState, onSave, onSettingsReplaced, n
         const res = await chrome.runtime.sendMessage({ type: "PISARIO_LIST_MODELS", profile });
         if (res?.ok && Array.isArray(res.models)) {
           datalist.replaceChildren(...res.models.map((m) => el("option", { value: m })));
-          setAlert(primaryAlert, res.models.length > 0 ? `Načteno ${res.models.length} modelů — vyber v poli Název modelu.` : "Server nevrátil žádné modely.", res.models.length > 0 ? "success" : "info");
+          setAlert(primaryAlert, res.models.length > 0 ? `Načteno ${res.models.length} modelů – vyber v poli Název modelu.` : "Server nevrátil žádné modely.", res.models.length > 0 ? "success" : "info");
         } else {
           setAlert(primaryAlert, res?.error || "Modely se nepodařilo načíst.", "error");
         }
@@ -465,7 +465,7 @@ export function createWizardController({ getState, onSave, onSettingsReplaced, n
       section("", el("div", { className: "wizard-section-head" }, el("h3", { text: "Automatická synchronizace (chrome.storage.sync)" }), badge), el("label", { className: "checkbox-row" }, toggle, el("span", { text: "Synchronizovat šablony, profily (bez čitelných klíčů), zkratky a blacklist přes účet prohlížeče" })), syncAlert),
       createPassphraseSection({
         title: "Volitelný E2E šifrovaný trezor API klíčů v Sync",
-        desc: keyCount > 0 ? `Vyplněné API klíče (${keyCount}) můžeš volitelně zašifrovat (AES-256-GCM) do Sync trezoru.` : "Zatím nemáš uložený žádný API klíč — trezor můžeš doplnit kdykoliv později.",
+        desc: keyCount > 0 ? `Vyplněné API klíče (${keyCount}) můžeš volitelně zašifrovat (AES-256-GCM) do Sync trezoru.` : "Zatím nemáš uložený žádný API klíč – trezor můžeš doplnit kdykoliv později.",
         passId: "wizard-vault-pass",
         confirmId: "wizard-vault-pass-confirm",
         placeholder: "Heslo trezoru (min. 10 znaků)…",
@@ -584,7 +584,7 @@ export function createWizardController({ getState, onSave, onSettingsReplaced, n
     const pMap = new Map(s.profiles.map((p) => [p.id, p]));
     const chain = s.fallbackChain.map((id) => pMap.get(id)).filter((p) => p?.enabled).map((p) => p.name);
     const defTpl = s.templates.find((t) => t.id === s.defaultTemplateId);
-    const shortcuts = [`Alt+Q (${defTpl?.title || "—"})`, ...s.templates.filter((t) => t.shortcut).map((t) => `${t.shortcut} (${t.title})`)];
+    const shortcuts = [`Alt+Q (${defTpl?.title || "–"})`, ...s.templates.filter((t) => t.shortcut).map((t) => `${t.shortcut} (${t.title})`)];
     const sumItem = (label, val) =>
       el("div", { className: "wizard-summary-item" }, el("span", { className: "wizard-summary-label", text: label }), el("span", { className: "wizard-summary-value", text: val }));
 
@@ -619,7 +619,7 @@ export function createWizardController({ getState, onSave, onSettingsReplaced, n
         sumItem("Statický text na webu", s.readonlyResultMode === READONLY_MODES.INLINE ? "Přímý překlad přímo v textu (↩)" : "Kompaktní čtecí bublina (📌)")
       ),
       section("",
-        el("div", { className: "wizard-section-head" }, el("h3", { text: "Živé pískoviště — vyzkoušej PísařIO hned teď" }),
+        el("div", { className: "wizard-section-head" }, el("h3", { text: "Živé pískoviště – vyzkoušej PísařIO hned teď" }),
           el("div", { className: "btn-group" },
             btn("Český vzor", "btn btn-ghost btn-sm", () => { sandboxDraft.text = SAMPLES.cs; textarea.value = SAMPLES.cs; }),
             btn("Anglický vzor", "btn btn-ghost btn-sm", () => { sandboxDraft.text = SAMPLES.en; textarea.value = SAMPLES.en; })

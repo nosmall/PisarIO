@@ -1,8 +1,8 @@
 /**
  * Zero-dependency balicí skript pro vydání PísařIO (Node.js 20+).
  * Vytváří v adresáři `dist/` deterministické ZIP archivy a `SHA256SUMS.txt`:
- *  1. `pisario-github-v<verze>.zip`   — pro GitHub Releases a 1-klik instalátor (se stabilním `key`)
- *  2. `pisario-webstore-v<verze>.zip` — pro Chrome Web Store (kořenový manifest BEZ pole `key`)
+ *  1. `pisario-github-v<verze>.zip`   – pro GitHub Releases a 1-klik instalátor (se stabilním `key`)
+ *  2. `pisario-webstore-v<verze>.zip` – pro Chrome Web Store (kořenový manifest BEZ pole `key`)
  *
  * Použití:
  *   node ./scripts/pack-release.mjs             # sestaví oba balíčky + SHA256SUMS.txt

@@ -248,7 +248,7 @@ export function normalizeSettings(raw) {
 }
 
 /**
- * Vytvoří sanitizovanou kopii konfigurace pro sdílení/export — VŽDY odstraní všechny API klíče.
+ * Vytvoří sanitizovanou kopii konfigurace pro sdílení/export – VŽDY odstraní všechny API klíče.
  */
 export function sanitizeSettingsForExport(settings) {
   const normalized = normalizeSettings(settings);

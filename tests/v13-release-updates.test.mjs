@@ -138,7 +138,7 @@ function createChromeUpdateMock() {
   };
 }
 
-describe("version-utils.js — SemVer porovnávání a bezpečnost GitHub Releases parseru", () => {
+describe("version-utils.js – SemVer porovnávání a bezpečnost GitHub Releases parseru", () => {
   it("parsuje a porovnává SemVer verze včetně v-prefixu a prerelease tagů", () => {
     assert.equal(parseSemver("v1.3.0")?.canonical, "1.3.0");
     assert.equal(parseSemver("refs/tags/v2.0.1")?.canonical, "2.0.1");
@@ -206,7 +206,7 @@ describe("version-utils.js — SemVer porovnávání a bezpečnost GitHub Releas
   });
 });
 
-describe("update-checker.js — GitHub kontrola, ETag cache, odznak a kompatibilita s Web Store", () => {
+describe("update-checker.js – GitHub kontrola, ETag cache, odznak a kompatibilita s Web Store", () => {
   it("automaticky deaktivuje kontrolu GitHubu při instalaci z Chrome Web Store (update_url)", async () => {
     const prevChrome = globalThis.chrome;
     const { chromeMock } = createChromeUpdateMock();
@@ -319,12 +319,12 @@ describe("update-checker.js — GitHub kontrola, ETag cache, odznak a kompatibil
   });
 });
 
-describe("pack-release.mjs — Tvorba GitHub a Chrome Web Store ZIP balíčků + SHA256SUMS.txt", () => {
+describe("pack-release.mjs – Tvorba GitHub a Chrome Web Store ZIP balíčků + SHA256SUMS.txt", () => {
   it("vygeneruje deterministické ZIP archivy bez _metadata a odstraní `key` z Web Store manifestu", () => {
     const tmpOut = fs.mkdtempSync(path.join(os.tmpdir(), "pisario-pack-test-"));
     try {
       const report = buildReleaseArchives({ rootDir: ROOT_DIR, outDir: tmpOut, target: "all" });
-      assert.equal(report.version, "1.3.0");
+      assert.equal(report.version, "1.3.1");
       assert.equal(report.artifacts.length, 2);
 
       const sumsText = fs.readFileSync(report.checksumPath, "utf8");
@@ -357,7 +357,7 @@ describe("pack-release.mjs — Tvorba GitHub a Chrome Web Store ZIP balíčků +
   });
 });
 
-describe("CDP E2E (v1.3) — Stabilní Extension ID a aktualizační banner v reálném Chrome", () => {
+describe("CDP E2E (v1.3) – Stabilní Extension ID a aktualizační banner v reálném Chrome", () => {
   it("načte rozbalené rozšíření se stabilním ID z manifest.key a zobrazí i skryje banner nové verze", async () => {
     const chromePath = findChromiumBinary();
     assert.ok(chromePath, "Nenalezen lokální prohlížeč Chrome/Edge pro CDP test.");
@@ -412,7 +412,7 @@ describe("CDP E2E (v1.3) — Stabilní Extension ID a aktualizační banner v re
         };
       })()`);
 
-      assert.equal(uiState.versionTag, "v1.3.0");
+      assert.equal(uiState.versionTag, "v1.3.1");
       assert.equal(uiState.bannerHiddenInitially, true);
       assert.equal(uiState.bannerVisible, true);
       assert.equal(uiState.bannerVer, "v1.4.0");

@@ -199,7 +199,7 @@ export function createShortcutRecorder({
     if (evt.getModifierState?.("AltGraph") === true || (evt.ctrlKey && evt.altKey)) {
       setInlineAlert(
         alertEl,
-        "AltGr (pravý Alt / Ctrl+Alt) je vyhrazen pro české znaky — použij levý Alt, Ctrl+Shift nebo Meta.",
+        "AltGr (pravý Alt / Ctrl+Alt) je vyhrazen pro české znaky – použij levý Alt, Ctrl+Shift nebo Meta.",
         "warning"
       );
       return;

@@ -306,7 +306,7 @@
 
       const card = createEl("section", "pisario-popover", null, {
         role: "dialog",
-        "aria-label": "PísařIO — výsledek zpracování textu"
+        "aria-label": "PísařIO • výsledek zpracování textu"
       });
       const header = createEl("div", "pisario-popover-header");
       const dragHandle = createEl("span", "pisario-drag-handle", "⋮⋮", { "aria-hidden": "true" });
@@ -461,7 +461,7 @@
 
       const toolbar = createEl("div", "pisario-inline-toolbar", null, {
         role: "toolbar",
-        "aria-label": "PísařIO — akce přeloženého textu"
+        "aria-label": "PísařIO • akce přeloženého textu"
       });
       toolbar.appendChild(
         createBtn("pisario-toolbar-btn pisario-toolbar-btn-accent", "↩ Vrátit originál", (evt) => {

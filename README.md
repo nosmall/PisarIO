@@ -1,4 +1,4 @@
-# PísařIO — Chrome Extension (v1.3)
+# PísařIO • Chrome Extension (v1.3.1)
 
 **PísařIO** je lehké, open-source a bezpečné rozšíření pro prohlížeče založené na Chromiu (Google Chrome, Edge, Brave, Vivaldi) postavené na **Manifest V3** zcela bez externích runtime závislostí a bundlerů. Umožňuje okamžitou korekturu, stylistickou úpravu a obousměrný překlad textu přímo ve formulářích, moderních editorech (`contenteditable`) i na statických stránkách pomocí lokální **Ollamy / LM Studia** s automatickým **Fallback řetězcem** na **OpenRouter**.
 
@@ -10,7 +10,7 @@
 ## Klíčové vlastnosti
 
 - **Průvodce nastavením (5 kroků):** Při první instalaci (i kdykoliv později přes tlačítko *Průvodce nastavením* v hlavičce Nastavení bez ztráty dat) provede obnovou ze Sync/zálohy, připojením lokální AI a záložního OpenRouteru, vytvořením šifrované zálohy, nastavením zkratek a okamžitým ověřením v **živém pískovišti**.
-- **Kontextové menu, `Alt+Q` i vlastní multi-zkratky (`Alt+Q+Q`, `Alt+C+C`):** Pravé tlačítko myši (`PísařIO -> [Šablony]`), výchozí zkratka `Alt+Q` (`★`) a neomezené vlastní zkratky u libovolné šablony — včetně dvojstisku jako **`Alt+Q+Q`** nebo **`Alt+C+C`** (2× stisk do 450 ms) s ochranou českého **`AltGr`** a hlídáním kolizí.
+- **Kontextové menu, `Alt+Q` i vlastní multi-zkratky (`Alt+Q+Q`, `Alt+C+C`):** Pravé tlačítko myši (`PísařIO -> [Šablony]`), výchozí zkratka `Alt+Q` (`★`) a neomezené vlastní zkratky u libovolné šablony – včetně dvojstisku jako **`Alt+Q+Q`** nebo **`Alt+C+C`** (2× stisk do 450 ms) s ochranou českého **`AltGr`** a hlídáním kolizí.
 - **Chytrý překlad `Přeložit (CZ ↔ EN)`:** Vestavěná šablona automaticky rozpozná jazyk (čeština/slovenština -> přirozená rodilá angličtina; angličtina či jiný cizí jazyk -> přirozená, stylisticky i gramaticky bezchybná čeština) se zachováním tónu a formátování.
 - **Kompaktní tažitelná Čtecí bublina (`📌`) a přímý překlad ve stránce (`↩`):**
   - Jednořádková kompaktní **Čtecí bublina** v Shadow DOM, kterou lze myší přesouvat a připnout (`📌`), s přepínačem šablon i volbou *Nahradit na stránce*.
@@ -18,7 +18,7 @@
 - **5 kontextových režimů:** Přímý přepis v `input`/`textarea` a `contenteditable` (Gmail, Slack, LinkedIn, X, Reddit) s jedním krokem `Ctrl+Z`, automatický výběr celého pole při prázdném označení (do 10 000 znaků), schránkový fallback pro Canvas editory (Google Docs) a práce se statickým textem na webu.
 - **Více AI profilů + dvoustupňový Fallback:** Automatické přepnutí na záložní profil při nedostupnosti lokálního/LAN serveru (`connectTimeoutMs` -> `firstByteTimeoutMs`), s možností uzamknout citlivou šablonu striktně na lokální profil bez fallbacku.
 - **Automatická synchronizace mezi PC a NTB + šifrované zálohy:**
-  - Díky trvalému veřejnému identifikátoru rozšíření má PísařIO **stejné Extension ID na každém počítači i v libovolné složce** — volitelná synchronizace přes `chrome.storage.sync` (GZIP, chunkování, SHA-256 integrita) tak automaticky přenáší šablony, zkratky, profily a blacklist mezi PC a notebookem.
+  - Díky trvalému veřejnému identifikátoru rozšíření má PísařIO **stejné Extension ID na každém počítači i v libovolné složce** – volitelná synchronizace přes `chrome.storage.sync` (GZIP, chunkování, SHA-256 integrita) tak automaticky přenáší šablony, zkratky, profily a blacklist mezi PC a notebookem.
   - Čitelné API klíče nikdy neopouštějí `chrome.storage.local`. Pro přenos včetně API klíčů slouží **šifrovaná záloha** (`pisario-backup-encrypted.json`) nebo volitelný **E2E šifrovaný trezor v Sync** (`PBKDF2-SHA256` 600 000 iterací + `AES-256-GCM`).
 - **Upozornění na nové verze z GitHub Releases & 1-kliková aktualizace:**
   - Rozšíření 1× denně (s `ETag` cache, lze vypnout) zkontroluje nové vydání na GitHubu a při dostupnosti nové verze zobrazí odznak `↑` na ikoně v liště a přehled změn v Nastavení. *(Při budoucí instalaci z Chrome Web Store se tato kontrola automaticky deaktivuje a aktualizace řídí prohlížeč.)*
@@ -27,7 +27,7 @@
 
 ## Instalace a aktualizace (PC i další NTB)
 
-### Varianta A — Rychlá instalace / aktualizace na 1 příkaz (doporučeno pro další PC a NTB)
+### Varianta A – Rychlá instalace / aktualizace na 1 příkaz (doporučeno pro další PC a NTB)
 
 Skript automaticky stáhne nejnovější vydání z [GitHub Releases](https://github.com/nosmall/pisario/releases), **ověří kontrolní součet SHA-256** a uloží rozšíření do stálé uživatelské složky bez nutnosti práv správce:
 
@@ -46,13 +46,13 @@ Skript automaticky stáhne nejnovější vydání z [GitHub Releases](https://gi
 Poté v prohlížeči:
 1. Otevři `chrome://extensions` (případně `edge://extensions` / `brave://extensions`) a vpravo nahoře zapni **Režim pro vývojáře**.
 2. **Při první instalaci:** Klikni na **Načíst rozbalené** (*Load unpacked*) a vyber složku `pisario-extension` (ve Windows stačí vložit cestu ze schránky `Ctrl+V`).
-3. **Při aktualizaci:** Po doběhnutí skriptu jen klikni na ikonu obnovení **`↻`** u karty PísařIO — **všechna tvá nastavení, šablony i API klíče zůstanou zachovány**.
+3. **Při aktualizaci:** Po doběhnutí skriptu jen klikni na ikonu obnovení **`↻`** u karty PísařIO • **všechna tvá nastavení, šablony i API klíče zůstanou zachovány**.
 
-### Varianta B — Ruční stažení ZIPu z GitHub Releases
+### Varianta B – Ruční stažení ZIPu z GitHub Releases
 1. Stáhni `pisario-github-vX.Y.Z.zip` ze stránky [Releases](https://github.com/nosmall/pisario/releases) a rozbal jej do stálé složky na disku.
 2. Načti složku `pisario-extension` přes `chrome://extensions` -> **Načíst rozbalené**.
 
-### Varianta C — Pro vývojáře (`git clone`)
+### Varianta C – Pro vývojáře (`git clone`)
 ```bash
 git clone https://github.com/nosmall/pisario.git
 ```
@@ -82,5 +82,5 @@ node ./scripts/pack-release.mjs
 ```
 
 Skript `pack-release.mjs` vygeneruje do `dist/`:
-- `pisario-github-v1.3.0.zip` + `SHA256SUMS.txt` — nahraj jako přílohy k novému **GitHub Release** (`v1.3.0`).
-- `pisario-webstore-v1.3.0.zip` — připravený přímo pro budoucí nahrání do **Chrome Web Store** (automaticky bez vývojářského pole `"key"` a bez `_metadata/`).
+- `pisario-github-v1.3.1.zip` + `SHA256SUMS.txt` – nahraj jako přílohy k novému **GitHub Release** (`v1.3.1`).
+- `pisario-webstore-v1.3.1.zip` – připravený přímo pro budoucí nahrání do **Chrome Web Store** (automaticky bez vývojářského pole `"key"` a bez `_metadata/`).

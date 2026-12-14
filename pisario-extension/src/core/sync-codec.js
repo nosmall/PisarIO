@@ -61,7 +61,7 @@ export function isSyncChunkKey(key) {
 }
 
 /**
- * Vytvoří kopii konfigurace určenou pro chrome.storage.sync — kompletně odstraní
+ * Vytvoří kopii konfigurace určenou pro chrome.storage.sync – kompletně odstraní
  * pole `apiKey` ze všech profilů, aby se klíče nikdy neuložily v čitelné podobě.
  */
 export function stripApiKeysForSync(settings) {

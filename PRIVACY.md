@@ -1,4 +1,4 @@
-# Zásady ochrany soukromí / Privacy Policy — PísařIO
+# Zásady ochrany soukromí / Privacy Policy • PísařIO
 
 *Poslední aktualizace / Last updated: 2026-12-14*
 
@@ -22,7 +22,7 @@
 
 ---
 
-## English (EN) — Chrome Web Store Compliance Summary
+## English (EN) • Chrome Web Store Compliance Summary
 
 **PísařIO** is a free, open-source browser extension ([source code on GitHub](https://github.com/nosmall/pisario)) with zero telemetry and no developer-operated servers.
 

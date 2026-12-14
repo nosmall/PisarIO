@@ -38,7 +38,7 @@ const EXT_ROOT = path.resolve(__dirname, "..", "pisario-extension");
 const OPTIONS_CSS_PATH = path.join(EXT_ROOT, "src", "options", "options.css");
 const OPTIONS_HTML_PATH = path.join(EXT_ROOT, "src", "options", "options.html");
 
-describe("options.css / options.html — statická kontrola pravidla [hidden] a layoutu", () => {
+describe("options.css / options.html – statická kontrola pravidla [hidden] a layoutu", () => {
   it("definuje [hidden] { display: none !important; }, color-scheme a výchozí hidden atributy", () => {
     const css = fs.readFileSync(OPTIONS_CSS_PATH, "utf8");
     const html = fs.readFileSync(OPTIONS_HTML_PATH, "utf8");
@@ -82,7 +82,7 @@ describe("options.css / options.html — statická kontrola pravidla [hidden] a 
 const CHROME_BINARY = findChromiumBinary();
 
 describe(
-  "options.html — živé ověření getComputedStyle, layoutu a regresí v headless Chromiu/Edge",
+  "options.html – živé ověření getComputedStyle, layoutu a regresí v headless Chromiu/Edge",
   { skip: !CHROME_BINARY && "Nenalezen prohlížeč Chromium/Chrome/Edge pro živý DOM test." },
   () => {
     let server;
@@ -528,7 +528,7 @@ describe(
 );
 
 describe(
-  "options.html — reálné unpacked MV3 rozšíření (chrome-extension:// + Service Worker + chrome.storage.sync)",
+  "options.html – reálné unpacked MV3 rozšíření (chrome-extension:// + Service Worker + chrome.storage.sync)",
   { skip: !CHROME_BINARY && "Nenalezen prohlížeč Chromium/Chrome/Edge pro test rozbaleného rozšíření." },
   () => {
     let extSession;

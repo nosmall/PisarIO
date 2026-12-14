@@ -321,9 +321,9 @@
     span.setAttribute("role", "button");
     span.setAttribute(
       "aria-label",
-      "Přeloženo přes PísařIO — klikni pro zobrazení akcí nebo vrácení originálu"
+      "Přeloženo přes PísařIO • klikni pro zobrazení akcí nebo vrácení originálu"
     );
-    span.title = "Přeloženo přes PísařIO — kliknutím vrátíš originál nebo zobrazíš akce";
+    span.title = "Přeloženo přes PísařIO • kliknutím vrátíš originál nebo zobrazíš akce";
     span.textContent = textValue;
     applyInlineStyles(span, textValue, { multiBlock });
     return span;

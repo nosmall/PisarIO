@@ -302,7 +302,7 @@
       : "";
     overlay.showToast({
       variant: "success",
-      message: `Přeloženo ve stránce — kliknutím vrátíš originál${suffix}`
+      message: `Přeloženo ve stránce – kliknutím vrátíš originál${suffix}`
     });
   }
 

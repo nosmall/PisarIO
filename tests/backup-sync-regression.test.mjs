@@ -109,7 +109,7 @@ function makeIncompressibleText(length) {
   return out;
 }
 
-describe("Regresní testy — backup-crypto.js", () => {
+describe("Regresní testy – backup-crypto.js", () => {
   it("odmítne slabá hesla vycpaná okrajovými mezerami, ale zachová diceware fráze s mezerami uvnitř", async () => {
     const settings = cloneDefaultSettings();
     await assert.rejects(
@@ -153,7 +153,7 @@ describe("Regresní testy — backup-crypto.js", () => {
   });
 });
 
-describe("Regresní testy — sync-manager.js (fail-closed, kvóty, deduplikace, souběžnost)", () => {
+describe("Regresní testy – sync-manager.js (fail-closed, kvóty, deduplikace, souběžnost)", () => {
   it("fail-closed: setSyncEnabled(true) nepřepíše novější nekompatibilní verzi v cloudu", async () => {
     const sharedSync = createStrictMockStorage({ enforceSyncQuotas: true });
     const local = createStrictMockStorage();

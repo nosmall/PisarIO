@@ -128,7 +128,7 @@ function makeIncompressibleText(length) {
   return out;
 }
 
-describe("backup-crypto.js — Šifrované zálohy (PBKDF2-SHA256 + AES-256-GCM + AAD)", () => {
+describe("backup-crypto.js – Šifrované zálohy (PBKDF2-SHA256 + AES-256-GCM + AAD)", () => {
   it("zašifruje a dešifruje konfiguraci včetně API klíčů s výchozími 600 000 iteracemi i českým heslem", async () => {
     const settings = cloneDefaultSettings();
     settings.profiles[1].apiKey = "sk-or-v1-super-tajny-klic-987654321";
@@ -277,7 +277,7 @@ describe("backup-crypto.js — Šifrované zálohy (PBKDF2-SHA256 + AES-256-GCM 
     assert.throws(() => inspectBackupJsonText('{"foo":"bar"}'), (err) => err.code === "UNKNOWN_FORMAT");
   });
 
-  it("storage.js — exportConfigJson bez klíčů, exportEncryptedBackupJson s klíči a auto-detekce v importConfigWithReport", async () => {
+  it("storage.js – exportConfigJson bez klíčů, exportEncryptedBackupJson s klíči a auto-detekce v importConfigWithReport", async () => {
     const mockLocal = createMockStorageArea();
     const prevChrome = globalThis.chrome;
     globalThis.chrome = { storage: { local: mockLocal } };
@@ -329,7 +329,7 @@ describe("backup-crypto.js — Šifrované zálohy (PBKDF2-SHA256 + AES-256-GCM 
   });
 });
 
-describe("sync-codec.js — Sanitizace, chunkování, GZIP, kvóty a SHA-256 integrita", () => {
+describe("sync-codec.js – Sanitizace, chunkování, GZIP, kvóty a SHA-256 integrita", () => {
   it("NIKDY neuloží čitelný API klíč do sync záznamů a při merge ignoruje podvržený vzdálený apiKey", async () => {
     const canaryKey = "sk-or-v1-CANARY-NEVER-SYNC-999888";
     const settings = cloneDefaultSettings();
@@ -479,7 +479,7 @@ describe("sync-codec.js — Sanitizace, chunkování, GZIP, kvóty a SHA-256 int
   });
 });
 
-describe("sync-manager.js — Vícezařízenová integrace (PC ↔ Notebook) + E2E trezor klíčů", () => {
+describe("sync-manager.js – Vícezařízenová integrace (PC ↔ Notebook) + E2E trezor klíčů", () => {
   it("synchronizuje šablony/profily/blacklist mezi PC a Notebookem, zachová lokální API klíče, brání echo smyčkám a uklízí staré chunky", async () => {
     const sharedSync = createMockStorageArea({ enforceSyncQuotas: true });
     const pcLocal = createMockStorageArea();

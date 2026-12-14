@@ -17,7 +17,7 @@ import {
   parseSemver
 } from "./core/version-utils.js";
 
-const DEFAULT_ACTION_TITLE = "PísařIO — Nastavení";
+const DEFAULT_ACTION_TITLE = "Nastavení • PísařIO";
 
 function getSafeManifest(manifestOverride) {
   if (manifestOverride && typeof manifestOverride === "object") {
@@ -142,7 +142,7 @@ export async function syncUpdateActionBadge({ state, manifest } = {}) {
       });
       await chrome.action.setBadgeText({ text: UPDATE_CONFIG.BADGE_TEXT });
       await chrome.action.setTitle?.({
-        title: `PísařIO — Dostupná nová verze v${effective.latestVersion} (klikni pro Nastavení)`
+        title: `PísařIO • Dostupná nová verze v${effective.latestVersion} (klikni pro Nastavení)`
       });
     } else {
       await chrome.action.setBadgeText({ text: "" });

@@ -82,7 +82,7 @@ export function createSyncController({ getState, onSettingsReplaced, notify }) {
       syncEnabledToggle.checked = false;
       syncEnabledToggle.disabled = true;
       syncCloudStatusEl.textContent = "Prohlížeč neposkytuje chrome.storage.sync";
-      syncLastTimeEl.textContent = "—";
+      syncLastTimeEl.textContent = "–";
       syncPullBtn.disabled = true;
       syncPushBtn.disabled = true;
       syncClearBtn.disabled = true;
@@ -175,16 +175,16 @@ export function createSyncController({ getState, onSettingsReplaced, notify }) {
         if (result.action === "pulled") {
           await onSettingsReplaced(
             result.settings,
-            "Synchronizace zapnuta — staženo nastavení z účtu prohlížeče (místní API klíče zachovány).",
+            "Synchronizace zapnuta – staženo nastavení z účtu prohlížeče (místní API klíče zachovány).",
             { triggerSyncPush: false }
           );
         } else if (result.action === "pushed") {
           notify(
-            "Synchronizace zapnuta — konfigurace odeslána do účtu prohlížeče (bez API klíčů).",
+            "Synchronizace zapnuta – konfigurace odeslána do účtu prohlížeče (bez API klíčů).",
             "success"
           );
         } else if (result.action === "pending") {
-          notify("Synchronizace zapnuta — čekám na dokončení přenosu z cloudu.", "info");
+          notify("Synchronizace zapnuta – čekám na dokončení přenosu z cloudu.", "info");
         } else {
           notify("Automatická synchronizace na tomto zařízení byla vypnuta.", "info");
         }

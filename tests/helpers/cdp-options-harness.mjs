@@ -1,8 +1,8 @@
 /**
  * Pomocný headless CDP harness pro živé prohlížečové testy options.html bez externích balíčků.
  * Podporuje dva režimy:
- * 1) `launchOptionsBrowserSession` — lokální statický HTTP server + in-memory mock chrome.storage
- * 2) `launchUnpackedExtensionOptionsSession` — skutečné rozbalené MV3 rozšíření přes CDP
+ * 1) `launchOptionsBrowserSession` – lokální statický HTTP server + in-memory mock chrome.storage
+ * 2) `launchUnpackedExtensionOptionsSession` – skutečné rozbalené MV3 rozšíření přes CDP
  *    `Extensions.loadUnpacked` pod originem `chrome-extension://` s reálným Service Workerem
  *    a nativním `chrome.storage.local` / `chrome.storage.sync`.
  */

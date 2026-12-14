@@ -21,7 +21,7 @@ const TEST_PAGE_HTML = `<!doctype html>
 <html lang="cs">
 <head>
   <meta charset="UTF-8" />
-  <title>PísařIO v1.2 — Testovací stránka</title>
+  <title>PísařIO v1.2 • Testovací stránka</title>
   <style>
     body { font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; margin: 36px auto; max-width: 780px; line-height: 1.65; color: #0f172a; background: #f8fafc; }
     article { background: #ffffff; border: 1px solid #cbd5e1; border-radius: 14px; padding: 26px 32px; box-shadow: 0 2px 12px rgba(15, 23, 42, 0.06); }
@@ -34,7 +34,7 @@ const TEST_PAGE_HTML = `<!doctype html>
 </head>
 <body>
   <article>
-    <h1>PísařIO v1.2 — Ukázkový článek na webu</h1>
+    <h1>PísařIO v1.2 • Ukázkový článek na webu</h1>
     <p class="meta">Ukázka přímého překladu odstavce v DOMu i kompaktní tažitelné Čtecí bubliny</p>
     <p id="demo-p1">Artificial intelligence tools help teams write clearer messages across languages every day.</p>
     <p id="demo-p2">The new release includes <strong>instant inline translation</strong> and <em>lossless undo</em> for every paragraph.</p>
