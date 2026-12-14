@@ -1,0 +1,697 @@
+<!doctype html>
+<html lang="cs">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Nastavení — PísařIO</title>
+    <link rel="stylesheet" href="./options.css" />
+    <link rel="stylesheet" href="./options-wizard.css" />
+    <link rel="stylesheet" href="./options-updates.css" />
+  </head>
+  <body>
+    <div class="app-shell">
+      <header class="app-header">
+        <div class="brand-wrap">
+          <img src="../../icons/icon48.png" alt="Logo PísařIO" class="brand-icon" width="36" height="36" />
+          <div>
+            <h1>
+              PísařIO — Nastavení
+              <span id="app-version-badge" class="app-version-tag">v1.3.0</span>
+            </h1>
+            <p class="subtitle">
+              Lokální i cloudová korektura a překlad textu (zkratka <kbd>Alt+Q</kbd>)
+            </p>
+          </div>
+        </div>
+        <div class="header-actions">
+          <div id="global-status" class="status-pill" role="status" aria-live="polite" hidden></div>
+          <button type="button" id="btn-open-wizard" class="btn btn-secondary">
+            Průvodce nastavením
+          </button>
+        </div>
+      </header>
+
+      <section
+        id="update-banner"
+        class="update-banner"
+        role="region"
+        aria-label="Dostupná aktualizace PísařIO"
+        hidden
+      >
+        <div class="update-banner-row">
+          <div class="update-banner-title">
+            <strong>Je dostupná nová verze PísařIO</strong>
+            <span id="update-banner-version" class="update-version-pill">v1.3.0</span>
+            <span class="muted">(aktuálně máš <span id="update-banner-current">v1.3.0</span>)</span>
+          </div>
+          <div class="update-banner-actions">
+            <a
+              id="btn-banner-download"
+              href="https://github.com/nosmall/pisario/releases"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="btn btn-primary btn-sm"
+            >
+              Stáhnout aktualizaci
+            </a>
+            <button type="button" id="btn-banner-guide" class="btn btn-secondary btn-sm">
+              Jak aktualizovat (1 klik)
+            </button>
+            <button type="button" id="btn-banner-dismiss" class="btn btn-ghost btn-sm">
+              Skrýt pro tuto verzi
+            </button>
+          </div>
+        </div>
+        <pre id="update-banner-notes" class="update-notes-box" hidden></pre>
+      </section>
+
+      <nav class="tabs" role="tablist" aria-label="Sekce nastavení PísařIO">
+        <button type="button" class="tab-btn is-active" role="tab" aria-selected="true" data-tab="profiles">
+          AI Profily &amp; Fallback
+        </button>
+        <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="templates">
+          Šablony akcí (Prompty)
+        </button>
+        <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="privacy">
+          Soukromí &amp; Blacklist
+        </button>
+        <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="backup">
+          Záloha, Sync &amp; Aktualizace
+        </button>
+      </nav>
+
+      <main class="panels">
+        <!-- 1. AI Profily & Fallback -->
+        <section id="panel-profiles" class="tab-panel is-active" role="tabpanel">
+          <div class="split-layout">
+            <div class="card">
+              <div class="card-head">
+                <div>
+                  <h2>Pořadí Fallback řetězce</h2>
+                  <p class="muted">
+                    PísařIO zkouší aktivní profily shora dolů. Při výpadku nebo timeoutu přepne na další.
+                  </p>
+                </div>
+                <button type="button" id="btn-add-profile" class="btn btn-primary">+ Nový profil</button>
+              </div>
+              <div id="profiles-list" class="item-list"></div>
+            </div>
+
+            <div class="card">
+              <div class="card-head">
+                <h2 id="profile-editor-heading">Upravit AI profil</h2>
+              </div>
+
+              <div class="preset-bar" aria-label="Rychlé předvolby profilu">
+                <span class="muted">Předvolby:</span>
+                <button type="button" class="btn btn-ghost btn-sm" data-preset="ollama">Ollama (Lokální)</button>
+                <button type="button" class="btn btn-ghost btn-sm" data-preset="lmstudio">LM Studio</button>
+                <button type="button" class="btn btn-ghost btn-sm" data-preset="openrouter">OpenRouter</button>
+              </div>
+
+              <form id="profile-form" class="form-stack" novalidate>
+                <input type="hidden" id="profile-id" />
+
+                <label class="field">
+                  <span>Název profilu</span>
+                  <input type="text" id="profile-name" maxlength="80" required placeholder="např. Domácí Ollama" />
+                </label>
+
+                <label class="field">
+                  <span>Base URL (OpenAI-kompatibilní endpoint)</span>
+                  <input
+                    type="url"
+                    id="profile-base-url"
+                    required
+                    placeholder="http://127.0.0.1:11434/v1"
+                  />
+                  <small class="field-hint">
+                    Pro localhost i lokální LAN / Tailscale servery PísařIO automaticky ošetřuje CORS hlavičku Origin.
+                  </small>
+                </label>
+
+                <div id="profile-url-warning" class="inline-alert inline-alert-warning" hidden></div>
+
+                <div class="field">
+                  <label for="profile-api-key">API klíč (pro lokální Ollamu nech prázdné)</label>
+                  <div class="input-row">
+                    <input
+                      type="password"
+                      id="profile-api-key"
+                      autocomplete="off"
+                      spellcheck="false"
+                      placeholder="sk-or-v1-..."
+                    />
+                    <button type="button" id="btn-toggle-key" class="btn btn-secondary">Zobrazit</button>
+                  </div>
+                </div>
+
+                <div class="field">
+                  <label for="profile-model">Název modelu</label>
+                  <div class="input-row">
+                    <input
+                      type="text"
+                      id="profile-model"
+                      list="profile-models-datalist"
+                      required
+                      placeholder="gemma3:12b nebo google/gemini-2.5-flash"
+                    />
+                    <datalist id="profile-models-datalist"></datalist>
+                    <button type="button" id="btn-load-models" class="btn btn-secondary">Načíst modely</button>
+                  </div>
+                  <small id="models-status" class="field-hint"></small>
+                </div>
+
+                <div class="grid-2">
+                  <label class="field">
+                    <span>Timeout připojení (s)</span>
+                    <input type="number" id="profile-connect-sec" min="0.5" max="120" step="0.5" value="1.5" />
+                  </label>
+
+                  <label class="field">
+                    <span>Timeout prvního slova (s)</span>
+                    <input type="number" id="profile-ttfb-sec" min="1" max="120" step="1" value="8" />
+                  </label>
+                </div>
+
+                <label class="checkbox-row">
+                  <input type="checkbox" id="profile-deny-data" />
+                  <span>Zakázat trénování a sběr dat na OpenRouteru (<code>data_collection: deny</code>)</span>
+                </label>
+
+                <label class="checkbox-row">
+                  <input type="checkbox" id="profile-enabled" checked />
+                  <span>Profil je aktivní</span>
+                </label>
+
+                <div id="profile-test-result" class="inline-alert" hidden></div>
+
+                <div class="form-actions">
+                  <button type="button" id="btn-test-profile" class="btn btn-secondary">Otestovat spojení</button>
+                  <button type="submit" class="btn btn-primary">Uložit profil</button>
+                </div>
+              </form>
+            </div>
+          </div>
+        </section>
+
+        <!-- 2. Šablony akcí (Prompty) -->
+        <section id="panel-templates" class="tab-panel" role="tabpanel" hidden>
+          <div class="split-layout">
+            <div class="card">
+              <div class="card-head">
+                <div>
+                  <h2>Šablony v kontextovém menu</h2>
+                  <p class="muted">
+                    Výchozí šablona označená <span class="star-mark">★</span> se spouští klávesovou zkratkou <kbd>Alt+Q</kbd>.
+                  </p>
+                </div>
+                <div class="btn-group">
+                  <button type="button" id="btn-reset-templates" class="btn btn-ghost">Obnovit výchozí</button>
+                  <button type="button" id="btn-add-template" class="btn btn-primary">+ Nová šablona</button>
+                </div>
+              </div>
+              <div class="templates-toolbar">
+                <label class="field templates-readonly-field">
+                  <span>Chování u statického textu na stránce</span>
+                  <select id="global-readonly-mode">
+                    <option value="popover">Plovoucí čtecí bublina (výchozí)</option>
+                    <option value="inline">Přímé nahrazení přímo v textu stránky</option>
+                  </select>
+                </label>
+                <button
+                  type="button"
+                  id="btn-add-missing-templates"
+                  class="btn btn-secondary btn-sm"
+                  hidden
+                >
+                  + Doplnit nové výchozí šablony
+                </button>
+              </div>
+              <div id="templates-list" class="item-list"></div>
+            </div>
+
+            <div class="card">
+              <div class="card-head">
+                <h2 id="template-editor-heading">Upravit šablonu</h2>
+              </div>
+
+              <form id="template-form" class="form-stack" novalidate>
+                <input type="hidden" id="template-id" />
+
+                <label class="field">
+                  <span>Název v kontextovém menu</span>
+                  <input type="text" id="template-title" maxlength="80" required placeholder="např. Opravit češtinu" />
+                </label>
+
+                <label class="field">
+                  <span>Instrukce pro AI (System prompt)</span>
+                  <textarea
+                    id="template-instruction"
+                    rows="5"
+                    maxlength="4000"
+                    required
+                    placeholder="Popiš přesně, co má model s textem udělat..."
+                  ></textarea>
+                  <small class="field-hint">
+                    Ochrana proti konverzačnímu balastu (Zero-Chat) a izolace <code>&lt;user_text&gt;</code> se doplňují automaticky.
+                  </small>
+                </label>
+
+                <label class="field">
+                  <span>AI profil pro tuto šablonu</span>
+                  <select id="template-profile-id"></select>
+                </label>
+
+                <div id="template-fallback-wrap" class="sub-box" hidden>
+                  <label class="checkbox-row">
+                    <input type="checkbox" id="template-allow-fallback" checked />
+                    <span>Povolit záložní profil (Fallback) při výpadku</span>
+                  </label>
+                  <small class="field-hint">
+                    Při vypnutí poběží šablona výhradně na vybraném profilu — citlivá data nikdy neodejdou jinam.
+                  </small>
+                </div>
+
+                <div class="field">
+                  <label for="template-shortcut">Klávesová zkratka (volitelná)</label>
+                  <div class="shortcut-input-row">
+                    <input
+                      type="text"
+                      id="template-shortcut"
+                      maxlength="40"
+                      autocomplete="off"
+                      spellcheck="false"
+                      placeholder="např. Alt+Q+Q, Alt+C+C nebo Alt+T"
+                    />
+                    <button type="button" id="btn-record-shortcut" class="btn btn-secondary btn-sm">
+                      Nahrát zkratku
+                    </button>
+                    <button type="button" id="btn-clear-shortcut" class="btn btn-ghost btn-sm">
+                      Vymazat
+                    </button>
+                  </div>
+                  <small id="template-shortcut-hint" class="field-hint">
+                    Vyžaduje min. 1 modifikátor (Alt, Ctrl, Meta). Český AltGr je chráněn. Dvojitý stisk (např. Alt+Q+Q, Alt+C+C) nahraješ 2× do 450 ms nebo napíšeš ručně.
+                  </small>
+                  <div
+                    id="template-shortcut-alert"
+                    class="inline-alert"
+                    role="alert"
+                    aria-live="polite"
+                    hidden
+                  ></div>
+                </div>
+
+                <label class="field">
+                  <span>Zobrazení výsledku u statického textu</span>
+                  <select id="template-readonly-mode">
+                    <option value="inherit">Dle globálního nastavení</option>
+                    <option value="popover">Plovoucí čtecí bublina</option>
+                    <option value="inline">Přímo v textu stránky (s ↩ vrácením)</option>
+                  </select>
+                </label>
+
+                <label class="field">
+                  <span>Teplota (kreativita): <strong id="template-temp-value">0.20</strong></span>
+                  <input type="range" id="template-temperature" min="0" max="1" step="0.05" value="0.2" />
+                  <small class="field-hint">
+                    0.0–0.2 pro přesnou korekturu a překlad, 0.3–0.6 pro volnější stylistiku.
+                  </small>
+                </label>
+
+                <label class="checkbox-row">
+                  <input type="checkbox" id="template-enabled" checked />
+                  <span>Zobrazovat šablonu v kontextovém menu</span>
+                </label>
+
+                <div class="form-actions">
+                  <button type="submit" class="btn btn-primary">Uložit šablonu</button>
+                </div>
+              </form>
+            </div>
+          </div>
+        </section>
+
+        <!-- 3. Soukromí & Blacklist domén -->
+        <section id="panel-privacy" class="tab-panel" role="tabpanel" hidden>
+          <div class="card card-narrow">
+            <h2>Blacklist zakázaných domén</h2>
+            <p class="muted">
+              Na uvedených doménách PísařIO odmítne číst či odesílat jakýkoliv text a zobrazí varování.
+              Zadej jednu doménu na řádek; podporovány jsou zástupné vzory jako <code>*.banka.cz</code> i domény typu <code>1password.com</code> (chrání i subdomény).
+            </p>
+            <div class="inline-alert inline-alert-info">
+              Pole s heslem (<code>type="password"</code>) a platební vstupy (<code>autocomplete="cc-*"</code>) jsou blokovány automaticky na všech webech.
+            </div>
+            <form id="blacklist-form" class="form-stack">
+              <label class="field">
+                <span>Zakázané domény (1 na řádek)</span>
+                <textarea
+                  id="blacklist-textarea"
+                  rows="10"
+                  spellcheck="false"
+                  placeholder="vault.bitwarden.com&#10;1password.com&#10;*.banka.cz"
+                ></textarea>
+              </label>
+              <div class="form-actions">
+                <button type="submit" class="btn btn-primary">Uložit Blacklist</button>
+              </div>
+            </form>
+          </div>
+        </section>
+
+        <!-- 4. Záloha, šifrovaný export/import a synchronizace -->
+        <section id="panel-backup" class="tab-panel" role="tabpanel" hidden>
+          <div class="section-stack">
+            <!-- Automatická synchronizace účtu -->
+            <div class="card">
+              <div class="card-head">
+                <div>
+                  <h2>Automatická synchronizace přes účet prohlížeče</h2>
+                  <p class="muted">
+                    Synchronizuje šablony, profily (bez čitelných API klíčů), pořadí fallbacku a blacklist přes přihlášený účet prohlížeče (Chrome / Edge / Brave Sync). Mezi různými prohlížeči použij šifrovanou zálohu níže.
+                  </p>
+                </div>
+                <span id="sync-status-badge" class="badge">Vypnuto</span>
+              </div>
+
+              <div class="inline-alert inline-alert-info">
+                Ochrana klíčů: Čitelné API klíče se do <code>chrome.storage.sync</code> nikdy neukládají — zůstávají pouze lokálně na tomto zařízení.
+              </div>
+
+              <div class="form-stack">
+                <label class="checkbox-row">
+                  <input type="checkbox" id="sync-enabled-toggle" />
+                  <span><strong>Povolit automatickou synchronizaci nastavení</strong> (<code>chrome.storage.sync</code>)</span>
+                </label>
+
+                <div class="sync-meta-grid">
+                  <div class="sync-meta-item">
+                    <span class="sync-meta-label">Stav v cloudu</span>
+                    <strong id="sync-cloud-status">Kontroluji…</strong>
+                  </div>
+                  <div class="sync-meta-item">
+                    <span class="sync-meta-label">Poslední synchronizace</span>
+                    <strong id="sync-last-time">Zatím neproběhla</strong>
+                  </div>
+                  <div class="sync-meta-item">
+                    <span class="sync-meta-label">Využití Sync kvóty</span>
+                    <strong id="sync-quota-text">0 KB / 100 KB (0 %)</strong>
+                    <div class="quota-bar" aria-hidden="true">
+                      <div id="sync-quota-fill" class="quota-fill"></div>
+                    </div>
+                  </div>
+                </div>
+
+                <div id="sync-error-alert" class="inline-alert inline-alert-error" role="alert" aria-live="polite" hidden></div>
+
+                <div class="form-actions form-actions-left">
+                  <button type="button" id="btn-sync-pull" class="btn btn-secondary">
+                    Stáhnout z cloudu
+                  </button>
+                  <button type="button" id="btn-sync-push" class="btn btn-secondary">
+                    Odeslat místní nastavení do cloudu
+                  </button>
+                  <button type="button" id="btn-sync-clear" class="btn btn-danger">
+                    Vymazat cloudovou kopii
+                  </button>
+                </div>
+
+                <details id="sync-vault-details" class="sub-box vault-details">
+                  <summary class="vault-summary">
+                    <span>Volitelný E2E šifrovaný trezor API klíčů v synchronizaci</span>
+                    <span id="vault-status-badge" class="badge">Neuloženo</span>
+                  </summary>
+                  <div class="vault-body">
+                    <p class="muted">
+                      API klíče můžeš volitelně zašifrovat vlastním heslem (PBKDF2-SHA256 + AES-256-GCM) a uložit je jako šifrovaný trezor v <code>chrome.storage.sync</code>. Heslo se nikam neukládá — na druhém zařízení jej zadáš pro odemčení klíčů.
+                    </p>
+
+                    <div class="grid-2-wide vault-grid">
+                      <form id="vault-upload-form" class="form-stack" novalidate>
+                        <h3 class="sub-heading">Nahrát šifrované klíče z tohoto zařízení</h3>
+                        <label class="field">
+                          <span>Heslo trezoru (min. 10 znaků)</span>
+                          <input
+                            type="password"
+                            id="vault-upload-pass"
+                            autocomplete="new-password"
+                            spellcheck="false"
+                            placeholder="Zadej silné heslo…"
+                          />
+                        </label>
+                        <label class="field">
+                          <span>Potvrzení hesla trezoru</span>
+                          <input
+                            type="password"
+                            id="vault-upload-pass-confirm"
+                            autocomplete="new-password"
+                            spellcheck="false"
+                            placeholder="Zopakuj heslo…"
+                          />
+                        </label>
+                        <div class="form-actions form-actions-left">
+                          <button type="submit" id="btn-vault-upload" class="btn btn-secondary">
+                            Zašifrovat a nahrát klíče do Sync
+                          </button>
+                        </div>
+                      </form>
+
+                      <form id="vault-unlock-form" class="form-stack" novalidate>
+                        <h3 class="sub-heading">Odemknout klíče ze Sync trezoru</h3>
+                        <p id="vault-cloud-meta" class="muted">
+                          V cloudu zatím není uložen žádný šifrovaný trezor API klíčů.
+                        </p>
+                        <label class="field">
+                          <span>Heslo pro odemčení trezoru</span>
+                          <input
+                            type="password"
+                            id="vault-unlock-pass"
+                            autocomplete="off"
+                            spellcheck="false"
+                            placeholder="Zadej heslo trezoru…"
+                          />
+                        </label>
+                        <div class="form-actions form-actions-left">
+                          <button type="submit" id="btn-vault-unlock" class="btn btn-primary">
+                            Odemknout a doplnit klíče
+                          </button>
+                          <button type="button" id="btn-vault-delete" class="btn btn-danger">
+                            Smazat trezor ze Sync
+                          </button>
+                        </div>
+                      </form>
+                    </div>
+
+                    <div id="vault-feedback" class="inline-alert" role="status" aria-live="polite" hidden></div>
+                  </div>
+                </details>
+              </div>
+            </div>
+
+            <!-- Souborový export a import -->
+            <div class="grid-2-wide">
+              <div class="card">
+                <h2>Export konfigurace do souboru</h2>
+                <div class="form-stack">
+                  <div>
+                    <h3 class="sub-heading">Sdílení bez API klíčů (výchozí)</h3>
+                    <p class="muted">
+                      Stáhne soubor <code>pisario-config.json</code> se všemi profily, pořadím fallbacku, šablonami a blacklistem.
+                      Všechna pole <code>apiKey</code> jsou při exportu automaticky vymazána (<code>""</code>).
+                    </p>
+                    <div class="form-actions form-actions-left">
+                      <button type="button" id="btn-export-config" class="btn btn-secondary">
+                        Exportovat pro sdílení (bez API klíčů)
+                      </button>
+                    </div>
+                  </div>
+
+                  <hr class="section-divider" />
+
+                  <form id="encrypted-export-form" class="form-stack" novalidate>
+                    <div>
+                      <h3 class="sub-heading">Šifrovaná záloha včetně API klíčů</h3>
+                      <p class="muted">
+                        Stáhne soubor <code>pisario-backup-encrypted.json</code> zašifrovaný nativním Web Crypto API
+                        (<code>PBKDF2-SHA256</code> + <code>AES-256-GCM</code>). Vhodné pro bezpečnou zálohu nebo přenos mezi PC, notebookem a jiným prohlížečem.
+                      </p>
+                    </div>
+
+                    <div class="field">
+                      <label for="export-passphrase">Heslo zálohy (min. 10 znaků)</label>
+                      <div class="input-row">
+                        <input
+                          type="password"
+                          id="export-passphrase"
+                          autocomplete="new-password"
+                          spellcheck="false"
+                          placeholder="Zadej silné heslo pro šifrování…"
+                        />
+                        <button type="button" id="btn-toggle-export-pass" class="btn btn-secondary">
+                          Zobrazit
+                        </button>
+                      </div>
+                    </div>
+
+                    <label class="field">
+                      <span>Potvrzení hesla zálohy</span>
+                      <input
+                        type="password"
+                        id="export-passphrase-confirm"
+                        autocomplete="new-password"
+                        spellcheck="false"
+                        placeholder="Zopakuj heslo…"
+                      />
+                    </label>
+
+                    <div id="export-encrypted-alert" class="inline-alert" role="status" aria-live="polite" hidden></div>
+
+                    <div class="form-actions form-actions-left">
+                      <button type="submit" id="btn-export-encrypted" class="btn btn-primary">
+                        Exportovat šifrovanou zálohu (včetně API klíčů)
+                      </button>
+                    </div>
+                  </form>
+                </div>
+              </div>
+
+              <div class="card">
+                <h2>Import konfigurace / zálohy ze souboru</h2>
+                <p class="muted">
+                  Načte běžný soubor <code>pisario-config.json</code> i šifrovanou zálohu <code>pisario-backup-encrypted.json</code>.
+                  Formát se rozpozná automaticky před importem.
+                </p>
+                <form id="import-config-form" class="form-stack" novalidate>
+                  <label class="field">
+                    <span>Soubor konfigurace nebo šifrované zálohy (.json)</span>
+                    <input type="file" id="import-file-input" accept="application/json,.json" />
+                  </label>
+
+                  <div id="import-file-status" class="inline-alert" role="status" aria-live="polite" hidden></div>
+
+                  <div id="import-passphrase-wrap" class="field" hidden>
+                    <label for="import-passphrase">Heslo šifrované zálohy</label>
+                    <div class="input-row">
+                      <input
+                        type="password"
+                        id="import-passphrase"
+                        autocomplete="off"
+                        spellcheck="false"
+                        placeholder="Zadej heslo pro dešifrování…"
+                      />
+                      <button type="button" id="btn-toggle-import-pass" class="btn btn-secondary">
+                        Zobrazit
+                      </button>
+                    </div>
+                  </div>
+
+                  <label class="checkbox-row">
+                    <input type="checkbox" id="import-preserve-keys" checked />
+                    <span>Zachovat mé stávající API klíče u profilů, které v importu klíč nemají</span>
+                  </label>
+
+                  <div class="form-actions form-actions-left">
+                    <button type="submit" id="btn-import-config" class="btn btn-primary">
+                      Importovat konfiguraci
+                    </button>
+                  </div>
+                </form>
+              </div>
+            </div>
+
+            <!-- Aktualizace z GitHub Releases & Instalace na další PC -->
+            <div id="updates-card" class="card">
+              <div class="card-head">
+                <div>
+                  <h2>Aktualizace &amp; Instalace na další PC / NTB</h2>
+                  <p class="muted">
+                    Open-source repozitář
+                    <a href="https://github.com/nosmall/pisario" target="_blank" rel="noopener noreferrer">github.com/nosmall/pisario</a>
+                    (licence MIT). Díku trvalému identifikátoru rozšíření funguje automatická synchronizace mezi PC a NTB v libovolné složce.
+                  </p>
+                </div>
+                <span id="update-status-badge" class="badge badge-success">Aktuální</span>
+              </div>
+
+              <div id="update-store-managed-info" class="inline-alert inline-alert-info" hidden>
+                Tato instalace pochází z <strong>Chrome Web Store</strong> — aktualizace stahuje a instaluje prohlížeč automaticky na pozadí.
+              </div>
+
+              <div id="update-github-controls" class="form-stack">
+                <div class="sync-meta-grid">
+                  <div class="sync-meta-item">
+                    <span class="sync-meta-label">Nainstalovaná verze</span>
+                    <strong id="update-current-version">v1.3.0</strong>
+                  </div>
+                  <div class="sync-meta-item">
+                    <span class="sync-meta-label">Nejnovější GitHub Release</span>
+                    <strong id="update-latest-version">Zatím nezjištěno</strong>
+                  </div>
+                  <div class="sync-meta-item">
+                    <span class="sync-meta-label">Poslední kontrola</span>
+                    <strong id="update-last-checked">Zatím nekontrolováno</strong>
+                  </div>
+                </div>
+
+                <label class="checkbox-row">
+                  <input type="checkbox" id="update-autocheck-toggle" checked />
+                  <span><strong>Automaticky kontrolovat nové verze na GitHubu</strong> (1× za 24 h, při vydání nové verze rozsvítí odznak <code>↑</code> na ikoně PísařIO)</span>
+                </label>
+
+                <div id="update-error-alert" class="inline-alert inline-alert-error" role="alert" aria-live="polite" hidden></div>
+
+                <div class="form-actions form-actions-left">
+                  <button type="button" id="btn-check-updates-now" class="btn btn-secondary">
+                    Zkontrolovat aktualizace nyní
+                  </button>
+                  <a
+                    id="btn-update-download-zip"
+                    href="https://github.com/nosmall/pisario/releases"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    class="btn btn-primary"
+                    hidden
+                  >
+                    Stáhnout nejnovější ZIP
+                  </a>
+                  <a
+                    id="btn-update-open-releases"
+                    href="https://github.com/nosmall/pisario/releases"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    class="btn btn-ghost"
+                  >
+                    Otevřít GitHub Releases
+                  </a>
+                </div>
+
+                <div class="update-cmd-box">
+                  <strong class="sub-heading">Rychlá instalace na jiný PC / NTB nebo aktualizace na 1 příkaz (s ověřením SHA-256)</strong>
+                  <small class="field-hint">
+                    Stáhne nejnovější vydání do <code>%LOCALAPPDATA%\PisarIO\pisario-extension</code> (nebo provede <code>git pull</code>). Poté v <code>chrome://extensions</code> klikni na ikonu <code>↻</code> u karty PísařIO — všechna tvá nastavení, šablony i API klíče zůstanou zachovány.
+                  </small>
+                  <div class="update-cmd-row">
+                    <span class="badge">Windows PowerShell</span>
+                    <code id="update-win-cmd" class="update-cmd-code"></code>
+                    <button type="button" id="btn-copy-win-cmd" class="btn btn-secondary btn-sm">Kopírovat</button>
+                  </div>
+                  <div class="update-cmd-row">
+                    <span class="badge">Linux / macOS</span>
+                    <code id="update-unix-cmd" class="update-cmd-code"></code>
+                    <button type="button" id="btn-copy-unix-cmd" class="btn btn-secondary btn-sm">Kopírovat</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+
+    <div id="wizard-root" class="wizard-backdrop" hidden></div>
+
+    <script type="module" src="./options.js"></script>
+  </body>
+</html>

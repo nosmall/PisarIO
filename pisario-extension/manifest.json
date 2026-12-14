@@ -1,0 +1,75 @@
+{
+  "manifest_version": 3,
+  "name": "PísařIO",
+  "short_name": "PísařIO",
+  "version": "1.3.0",
+  "homepage_url": "https://github.com/nosmall/pisario",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA0Sz8vSpEuqZVuZZwXA5E2twEHY2VkgeRjcPE7RF2xf+IPUS6MVFN2kwHwXV1jYPe7VJ7cV3WEFZVaQIWuCWoTidBK2xQk0k056z6YDkBmVgE14fsyoKnnYyDOT+uVKc188aME77VhkNAYJ6YIoI/2ckt+SJblpth9b77x2/7Olkh4Ansj97xd3KtkaKbqztbiVE/CPTiNqVuN8EG7DhCORU/9Li1d1QonUIGeF3piWUzc6xHcp79S+wnojHUlX+HYegvHnTElTOCCanjT3DvQ75DtQNmLJHRTN5a5IS98dIte4XBSHAYjcuwHDXfANmpiURkLlpO485a4/kE33GZTwIDAQAB",
+  "description": "Okamžitá korektura, stylistická úprava a překlad textu přímo ve webu přes lokální Ollamu nebo OpenRouter s automatickým fallbackem.",
+  "icons": {
+    "16": "icons/icon16.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "action": {
+    "default_title": "PísařIO — Nastavení",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "48": "icons/icon48.png",
+      "128": "icons/icon128.png"
+    }
+  },
+  "permissions": [
+    "storage",
+    "alarms",
+    "contextMenus",
+    "activeTab",
+    "scripting",
+    "declarativeNetRequestWithHostAccess"
+  ],
+  "host_permissions": [
+    "<all_urls>"
+  ],
+  "background": {
+    "service_worker": "src/background.js",
+    "type": "module"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "<all_urls>"
+      ],
+      "js": [
+        "src/ui-overlay-styles.js",
+        "src/ui-overlay.js",
+        "src/dom-helpers.js",
+        "src/inline-replace.js",
+        "src/shortcut-listener.js",
+        "src/content.js"
+      ],
+      "run_at": "document_idle",
+      "all_frames": true
+    }
+  ],
+  "options_ui": {
+    "page": "src/options/options.html",
+    "open_in_tab": true
+  },
+  "commands": {
+    "run-default-action": {
+      "suggested_key": {
+        "default": "Alt+Q"
+      },
+      "description": "Spustit výchozí akci PísařIO na označeném textu nebo aktivním poli"
+    }
+  },
+  "declarative_net_request": {
+    "rule_resources": [
+      {
+        "id": "ollama_local_origin_template",
+        "enabled": false,
+        "path": "rules_ollama.json"
+      }
+    ]
+  }
+}

@@ -1,0 +1,37 @@
+# Tajemství, konfigurace a klíče
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.ppk
+*.p12
+*.pfx
+*.secret.json
+pisario-config*.json
+pisario-backup*.json
+
+# Chrome generovaná metadata pro rozbalené rozšíření
+pisario-extension/_metadata/
+
+# Logy a dočasné soubory
+*.log
+npm-debug.log*
+tmp/
+temp/
+
+# Balíčky a build artefakty
+dist/
+build/
+*.zip
+*.crx
+
+# Agent a lokální poznámky
+.agent/
+
+# OS a editory
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/settings.json
+.vscode/sftp.json
