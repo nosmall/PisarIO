@@ -80,7 +80,7 @@ export const PROJECT_REPO = Object.freeze({
   url: "https://github.com/nosmall/pisario",
   releasesUrl: "https://github.com/nosmall/pisario/releases",
   latestReleaseApiUrl: "https://api.github.com/repos/nosmall/pisario/releases/latest",
-  privacyUrl: "https://github.com/nosmall/pisario/blob/main/PRIVACY.md"
+  privacyUrl: "https://github.com/nosmall/pisario/blob/HEAD/PRIVACY.md"
 });
 
 export const UPDATE_CONFIG = Object.freeze({

@@ -7,9 +7,9 @@ import { PROJECT_REPO, UPDATE_CHECK_STORAGE_KEY } from "../core/defaults.js";
 import { isNewerVersion } from "../core/version-utils.js";
 
 const WIN_ONELINER =
-  `irm https://raw.githubusercontent.com/${PROJECT_REPO.slug}/main/scripts/install-or-update.ps1 | iex`;
+  `irm https://raw.githubusercontent.com/${PROJECT_REPO.slug}/HEAD/scripts/install-or-update.ps1 | iex`;
 const UNIX_ONELINER =
-  `curl -fsSL https://raw.githubusercontent.com/${PROJECT_REPO.slug}/main/scripts/install-or-update.sh | bash`;
+  `curl -fsSL https://raw.githubusercontent.com/${PROJECT_REPO.slug}/HEAD/scripts/install-or-update.sh | bash`;
 
 function formatDateTime(iso) {
   if (!iso) return "Zatím nekontrolováno";

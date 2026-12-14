@@ -33,13 +33,13 @@ Skript automaticky stáhne nejnovější vydání z [GitHub Releases](https://gi
 
 - **Windows (PowerShell 5.1+ / 7+):**
   ```powershell
-  irm https://raw.githubusercontent.com/nosmall/pisario/main/scripts/install-or-update.ps1 | iex
+  irm https://raw.githubusercontent.com/nosmall/pisario/HEAD/scripts/install-or-update.ps1 | iex
   ```
   *(Cesta `%LOCALAPPDATA%\PisarIO\pisario-extension` se automaticky zkopíruje do schránky. Případně můžeš poklepat na [scripts/install-or-update.cmd](./scripts/install-or-update.cmd).)*
 
 - **Linux / macOS:**
   ```bash
-  curl -fsSL https://raw.githubusercontent.com/nosmall/pisario/main/scripts/install-or-update.sh | bash
+  curl -fsSL https://raw.githubusercontent.com/nosmall/pisario/HEAD/scripts/install-or-update.sh | bash
   ```
   *(Rozbalí do `~/.local/share/pisario/pisario-extension`.)*
 
