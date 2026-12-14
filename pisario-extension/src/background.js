@@ -9,9 +9,7 @@ import {
   READONLY_MODES,
   SHORTCUT_DOUBLE_TAP_MS,
   SHORTCUT_INDEX_STORAGE_KEY,
-  STORAGE_KEY,
-  UPDATE_CHECK_STORAGE_KEY,
-  UPDATE_CONFIG
+  STORAGE_KEY
 } from "./core/defaults.js";
 import { normalizeShortcut, parseShortcut } from "./core/shortcuts.js";
 import {
@@ -35,14 +33,6 @@ import {
   handleSyncStorageChange,
   pullSettingsFromSync
 } from "./sync-manager.js";
-import {
-  checkForUpdates,
-  dismissUpdateVersion,
-  ensureUpdateAlarm,
-  getUpdateState,
-  setAutoUpdateCheckEnabled,
-  syncUpdateActionBadge
-} from "./update-checker.js";
 
 const activeRequests = new Map();
 let dnrQueue = Promise.resolve();
@@ -363,8 +353,6 @@ async function initializeExtensionState() {
   await syncDynamicDnrRules();
   await syncShortcutIndex();
   await rebuildContextMenus();
-  await ensureUpdateAlarm();
-  await syncUpdateActionBadge();
 }
 
 chrome.runtime.onInstalled.addListener((details) => {
@@ -385,16 +373,7 @@ chrome.runtime.onInstalled.addListener((details) => {
 });
 
 chrome.runtime.onStartup.addListener(() => {
-  void (async () => {
-    await initializeExtensionState();
-    await checkForUpdates({ force: false });
-  })();
-});
-
-chrome.alarms?.onAlarm?.addListener((alarm) => {
-  if (alarm?.name === UPDATE_CONFIG.ALARM_NAME) {
-    void checkForUpdates({ force: false });
-  }
+  void initializeExtensionState();
 });
 
 chrome.storage.onChanged.addListener((changes, areaName) => {
@@ -406,9 +385,6 @@ chrome.storage.onChanged.addListener((changes, areaName) => {
   }
   if (areaName !== "local") {
     return;
-  }
-  if (changes[UPDATE_CHECK_STORAGE_KEY]) {
-    void syncUpdateActionBadge();
   }
   if (!changes[STORAGE_KEY]) {
     return;
@@ -680,54 +656,6 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
           error: err instanceof Error ? err.message : "Testovací zpracování selhalo."
         });
       }
-    })();
-    return true;
-  }
-
-  if (message.type === "PISARIO_GET_UPDATE_STATE") {
-    if (!isOptionsSender(sender)) {
-      sendResponse({ ok: false, error: "Neoprávněný původ požadavku." });
-      return false;
-    }
-    (async () => {
-      const state = await getUpdateState();
-      sendResponse({ ok: true, state });
-    })();
-    return true;
-  }
-
-  if (message.type === "PISARIO_CHECK_UPDATES") {
-    if (!isOptionsSender(sender)) {
-      sendResponse({ ok: false, error: "Neoprávněný původ požadavku." });
-      return false;
-    }
-    (async () => {
-      const result = await checkForUpdates({ force: Boolean(message.force) });
-      sendResponse(result);
-    })();
-    return true;
-  }
-
-  if (message.type === "PISARIO_SET_AUTO_UPDATE_CHECK") {
-    if (!isOptionsSender(sender)) {
-      sendResponse({ ok: false, error: "Neoprávněný původ požadavku." });
-      return false;
-    }
-    (async () => {
-      const state = await setAutoUpdateCheckEnabled(Boolean(message.enabled));
-      sendResponse({ ok: true, state });
-    })();
-    return true;
-  }
-
-  if (message.type === "PISARIO_DISMISS_UPDATE") {
-    if (!isOptionsSender(sender)) {
-      sendResponse({ ok: false, error: "Neoprávněný původ požadavku." });
-      return false;
-    }
-    (async () => {
-      const state = await dismissUpdateVersion(message.version);
-      sendResponse({ ok: true, state });
     })();
     return true;
   }

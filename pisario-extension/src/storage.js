@@ -21,10 +21,24 @@ import {
   inspectBackupJsonText
 } from "./core/backup-crypto.js";
 
+const LEGACY_UPDATE_STATE_KEY = "pisario_update_state";
+
+async function cleanupLegacyUpdateState() {
+  try {
+    if (typeof chrome?.storage?.local?.remove === "function") {
+      await chrome.storage.local.remove(LEGACY_UPDATE_STATE_KEY);
+    }
+  } catch {
+    // Tiché odstranění osiřelého klíče z v1.3.x nesmí ovlivnit inicializaci
+  }
+}
+
 /**
  * Zajistí, že v chrome.storage.local existuje platná konfigurace.
  */
 export async function ensureInitialized() {
+  await cleanupLegacyUpdateState();
+
   const stored = await chrome.storage.local.get(STORAGE_KEY);
   const existing = stored[STORAGE_KEY];
 

@@ -7,7 +7,6 @@ export const STORAGE_KEY = "pisario_settings";
 export const SYNC_STATE_STORAGE_KEY = "pisario_sync_state";
 export const ONBOARDING_STATE_STORAGE_KEY = "pisario_onboarding_state";
 export const SHORTCUT_INDEX_STORAGE_KEY = "pisario_shortcuts_index";
-export const UPDATE_CHECK_STORAGE_KEY = "pisario_update_state";
 export const SHORTCUT_DOUBLE_TAP_MS = 450;
 export const SETTINGS_VERSION = 1;
 
@@ -79,18 +78,7 @@ export const PROJECT_REPO = Object.freeze({
   slug: "nosmall/pisario",
   url: "https://github.com/nosmall/pisario",
   releasesUrl: "https://github.com/nosmall/pisario/releases",
-  latestReleaseApiUrl: "https://api.github.com/repos/nosmall/pisario/releases/latest",
   privacyUrl: "https://github.com/nosmall/pisario/blob/HEAD/PRIVACY.md"
-});
-
-export const UPDATE_CONFIG = Object.freeze({
-  ALARM_NAME: "pisario-update-check",
-  CHECK_INTERVAL_MS: 24 * 60 * 60 * 1000,
-  ALARM_PERIOD_MINUTES: 24 * 60,
-  FETCH_TIMEOUT_MS: 8000,
-  MAX_NOTES_CHARS: 1200,
-  BADGE_TEXT: "↑",
-  BADGE_BG_COLOR: "#2563eb"
 });
 
 export const OPENROUTER_HEADERS = Object.freeze({

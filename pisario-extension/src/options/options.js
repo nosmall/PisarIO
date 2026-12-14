@@ -3,8 +3,7 @@
  */
 import {
   STORAGE_KEY,
-  SYNC_STATE_STORAGE_KEY,
-  UPDATE_CHECK_STORAGE_KEY
+  SYNC_STATE_STORAGE_KEY
 } from "../core/defaults.js";
 import { normalizeBlacklist, normalizeSettings } from "../core/config-schema.js";
 import { getSettings, saveSettings } from "../storage.js";
@@ -12,11 +11,12 @@ import { createProfilesController } from "./options-profiles.js";
 import { createTemplatesController } from "./options-templates.js";
 import { createSyncController } from "./options-sync.js";
 import { createBackupController } from "./options-backup.js";
-import { createUpdatesController } from "./options-updates.js";
 import { createWizardController } from "./options-wizard.js";
 
 const statusEl = document.getElementById("global-status");
 const openWizardBtn = document.getElementById("btn-open-wizard");
+const appVersionBadgeEl = document.getElementById("app-version-badge");
+const aboutVersionEl = document.getElementById("about-version");
 const tabButtons = Array.from(document.querySelectorAll(".tab-btn"));
 const tabPanels = {
   profiles: document.getElementById("panel-profiles"),
@@ -57,7 +57,6 @@ function switchTab(tabKey) {
 
   if (tabKey === "backup") {
     void syncCtrl.refreshOverview();
-    void updatesCtrl.refresh();
   }
 }
 
@@ -106,14 +105,6 @@ createBackupController({
       variant
     }),
   notify
-});
-
-const updatesCtrl = createUpdatesController({
-  notify,
-  onNavigateToUpdates: () => {
-    switchTab("backup");
-    document.getElementById("updates-card")?.scrollIntoView({ behavior: "smooth" });
-  }
 });
 
 const wizardCtrl = createWizardController({
@@ -212,10 +203,6 @@ chrome.storage.onChanged.addListener((changes, areaName) => {
     void syncCtrl.refreshOverview();
   }
 
-  if (changes[UPDATE_CHECK_STORAGE_KEY]) {
-    void updatesCtrl.refresh();
-  }
-
   if (changes[STORAGE_KEY]?.newValue && localWriteDepth === 0) {
     const nextNormalized = normalizeSettings(changes[STORAGE_KEY].newValue);
     if (JSON.stringify(nextNormalized) !== JSON.stringify(currentSettings)) {
@@ -231,17 +218,26 @@ chrome.storage.onChanged.addListener((changes, areaName) => {
   }
 });
 
+function renderAppVersion() {
+  const rawVersion = chrome.runtime?.getManifest?.()?.version;
+  const version =
+    typeof rawVersion === "string" && rawVersion.trim() ? rawVersion.trim() : "1.4.0";
+  const label = `v${version}`;
+  if (appVersionBadgeEl) {
+    appVersionBadgeEl.textContent = label;
+  }
+  if (aboutVersionEl) {
+    aboutVersionEl.textContent = label;
+  }
+}
+
 async function init() {
+  renderAppVersion();
   currentSettings = await getSettings();
   profilesCtrl.selectFirst();
   templatesCtrl.selectFirst();
   renderAll();
   await syncCtrl.refreshOverview();
-  await updatesCtrl.refresh();
-  // Tichá neblokující kontrola aktualizací (respektuje 24h interval i vypnutý přepínač)
-  void chrome.runtime
-    ?.sendMessage?.({ type: "PISARIO_CHECK_UPDATES", force: false })
-    ?.catch?.(() => {});
 
   const params = new URLSearchParams(window.location.search);
   if (params.get("wizard") === "1") {

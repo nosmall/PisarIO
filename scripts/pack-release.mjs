@@ -1,8 +1,8 @@
 /**
  * Zero-dependency balicí skript pro vydání PísařIO (Node.js 20+).
  * Vytváří v adresáři `dist/` deterministické ZIP archivy a `SHA256SUMS.txt`:
- *  1. `pisario-github-v<verze>.zip`   – pro GitHub Releases a 1-klik instalátor (se stabilním `key`)
- *  2. `pisario-webstore-v<verze>.zip` – pro Chrome Web Store (kořenový manifest BEZ pole `key`)
+ *  1. `pisario-github-v<verze>.zip`   - pro GitHub Releases a lokální Load unpacked (se stabilním `key`)
+ *  2. `pisario-webstore-v<verze>.zip` - pro Chrome Web Store (kořenový manifest BEZ pole `key`)
  *
  * Použití:
  *   node ./scripts/pack-release.mjs             # sestaví oba balíčky + SHA256SUMS.txt
@@ -24,6 +24,8 @@ const EXCLUDED_NAMES = new Set([
 ]);
 
 const EXCLUDED_EXTENSIONS = new Set([".zip", ".crx", ".pem", ".key", ".log"]);
+const CHROME_WEB_STORE_MAX_DESCRIPTION = 132;
+const FORBIDDEN_PERMISSIONS = new Set(["alarms", "clipboardWrite"]);
 
 // Deterministické MS-DOS razítko (2026-01-01 00:00:00) pro reprodukovatelné SHA-256 buildy
 const DETERMINISTIC_DOS_TIME = 0x0000;
@@ -148,12 +150,50 @@ function collectExtensionFiles(extDir, relDir = "") {
   return files;
 }
 
-function validateManifestReferences(extDir, manifest) {
+export function validateManifestForRelease(extDir, manifest) {
   if (!manifest || manifest.manifest_version !== 3) {
     throw new Error("manifest.json musí mít manifest_version: 3.");
   }
   if (!/^\d+\.\d+\.\d+$/.test(String(manifest.version ?? ""))) {
     throw new Error(`Neplatná verze v manifest.json: ${manifest.version}`);
+  }
+
+  const description = typeof manifest.description === "string" ? manifest.description.trim() : "";
+  if (!description) {
+    throw new Error("manifest.json musí obsahovat neprázdný popis (description).");
+  }
+  if (manifest.description.length > CHROME_WEB_STORE_MAX_DESCRIPTION) {
+    throw new Error(
+      `manifest.description překračuje limit Chrome Web Store (${manifest.description.length} > ${CHROME_WEB_STORE_MAX_DESCRIPTION} znaků).`
+    );
+  }
+
+  const permissions = Array.isArray(manifest.permissions) ? manifest.permissions : [];
+  for (const perm of permissions) {
+    if (FORBIDDEN_PERMISSIONS.has(perm)) {
+      throw new Error(
+        `manifest.json nesmí obsahovat zakázané oprávnění "${perm}" pro Chrome Web Store vydání.`
+      );
+    }
+  }
+
+  if (manifest.declarative_net_request) {
+    const resources = Array.isArray(manifest.declarative_net_request.rule_resources)
+      ? manifest.declarative_net_request.rule_resources
+      : [];
+    if (resources.length === 0) {
+      throw new Error(
+        "manifest.json obsahuje prázdný blok declarative_net_request bez platných rule_resources."
+      );
+    }
+    for (const resource of resources) {
+      const relPath = typeof resource?.path === "string" ? resource.path.trim() : "";
+      if (!relPath || !fs.existsSync(path.join(extDir, relPath))) {
+        throw new Error(
+          `declarative_net_request odkazuje na neexistující soubor statických pravidel: ${relPath || "(prázdná cesta)"}`
+        );
+      }
+    }
   }
 
   const requiredFiles = [
@@ -190,7 +230,7 @@ export function buildReleaseArchives({
   }
 
   const manifest = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
-  validateManifestReferences(extDir, manifest);
+  validateManifestForRelease(extDir, manifest);
 
   const version = manifest.version;
   const rawFiles = collectExtensionFiles(extDir);
