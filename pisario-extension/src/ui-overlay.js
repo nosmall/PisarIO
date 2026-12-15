@@ -48,6 +48,22 @@
     return { btn, clearTimer: () => clearTimeout(timer) };
   }
 
+  function renderPopoverBody(body, text, outputFormat) {
+    const value = String(text ?? "");
+    const richFormat = globalThis.PisarRichFormat || null;
+    if (
+      outputFormat === "rich" &&
+      richFormat &&
+      typeof richFormat.buildRichDomFragment === "function"
+    ) {
+      body.dataset.rich = "true";
+      body.replaceChildren(richFormat.buildRichDomFragment(value, document));
+    } else {
+      body.dataset.rich = "false";
+      body.textContent = value;
+    }
+  }
+
   function appendProfileBadges(container, profileName, usedFallback) {
     container.replaceChildren();
     const label = profileName || "AI profil";
@@ -148,8 +164,20 @@
     constructor() {
       this.host = null;
       this.shadow = null;
-      this.slots = { loading: null, toast: null, popover: null, toolbar: null };
+      this.slots = {
+        loading: null,
+        toast: null,
+        popover: null,
+        toolbar: null,
+        selectionPill: null
+      };
     }
+
+    hasBlockingOverlay() {
+      return Boolean(this.slots.loading || this.slots.popover || this.slots.toolbar);
+    }
+
+    hideSelectionPill() { this.clearSlot("selectionPill"); }
 
     ensureRoot() {
       if (this.host && this.host.isConnected && this.shadow) return this.shadow;
@@ -231,7 +259,15 @@
       this.clampToViewport(el, Number.isFinite(left) ? left : rect.left, Number.isFinite(top) ? top : rect.top, headerEl);
     }
 
+    bindDrag(header, card, { onDragged = () => {} } = {}) {
+      return bindHeaderDrag(header, card, {
+        onDragged,
+        clampPosition: (left, top) => this.clampToViewport(card, left, top, header)
+      });
+    }
+
     showLoading({ anchorRect = null, label = "PísařIO pracuje…", onCancel = null } = {}) {
+      this.hideSelectionPill();
       this.hideLoading();
       const shadow = this.ensureRoot();
       const cancel = () => {
@@ -296,10 +332,11 @@
       const {
         anchorRect = null, templateId = "", templateTitle = "Výsledek",
         availableTemplates = [], profileName = "", usedFallback = false,
-        resultText = "", onCopy = null, onReplaceInline = null,
+        resultText = "", outputFormat = "plain", onCopy = null, onReplaceInline = null,
         onSwitchTemplate = null, onClose = null
       } = options;
 
+      this.hideSelectionPill();
       this.hideInlineActionsToolbar();
       this.hideReadingPopover();
       const shadow = this.ensureRoot();
@@ -354,7 +391,8 @@
       });
       header.append(dragHandle, brand, templateControl, pinBtn, closeBtn);
 
-      const body = createEl("div", "pisario-popover-body", resultText);
+      const body = createEl("div", "pisario-popover-body");
+      renderPopoverBody(body, resultText, outputFormat);
       const footer = createEl("div", "pisario-popover-footer");
       const footerMeta = createEl("div", "pisario-footer-meta");
       appendProfileBadges(footerMeta, profileName, usedFallback);
@@ -362,6 +400,7 @@
       const footerActions = createEl("div", "pisario-footer-actions");
       const state = {
         text: resultText,
+        outputFormat: outputFormat || "plain",
         templateId,
         profileName,
         usedFallback: Boolean(usedFallback)
@@ -374,7 +413,8 @@
           onReplaceInline(state.text, {
             templateId: state.templateId,
             profileName: state.profileName,
-            usedFallback: state.usedFallback
+            usedFallback: state.usedFallback,
+            outputFormat: state.outputFormat
           });
         });
         footerActions.appendChild(replaceBtn);
@@ -384,7 +424,9 @@
         "pisario-btn-primary",
         async () => {
           if (!state.text) return null;
-          return typeof onCopy === "function" ? Boolean(await onCopy(state.text)) : false;
+          return typeof onCopy === "function"
+            ? Boolean(await onCopy(state.text, state.outputFormat))
+            : false;
         },
         { failLabel: "Kopírování selhalo", resetMs: 2000 }
       );
@@ -400,6 +442,7 @@
       if (templateControl instanceof HTMLSelectElement && typeof onSwitchTemplate === "function") {
         templateControl.addEventListener("change", async () => {
           body.dataset.loading = "true";
+          body.dataset.rich = "false";
           body.textContent = "PísařIO zpracovává novou šablonu…";
           copyBtn.disabled = true;
           if (replaceBtn) replaceBtn.disabled = true;
@@ -410,16 +453,18 @@
           body.dataset.loading = "false";
           if (updated?.ok) {
             state.text = updated.result;
+            state.outputFormat = updated.outputFormat || "plain";
             state.templateId = updated.templateId || templateControl.value;
             state.profileName = updated.profileName || "";
             state.usedFallback = Boolean(updated.usedFallback);
-            body.textContent = updated.result;
+            renderPopoverBody(body, state.text, state.outputFormat);
             appendProfileBadges(footerMeta, state.profileName, state.usedFallback);
             copyBtn.disabled = false;
             if (replaceBtn) replaceBtn.disabled = false;
             if (userDragged) this.keepInViewport(card, header);
             else this.positionElement(card, anchorRect);
           } else if (!updated?.cancelled) {
+            body.dataset.rich = "false";
             body.textContent = updated?.error || "Nepodařilo se zpracovat zvolenou šablonu.";
             copyBtn.disabled = !state.text;
             if (replaceBtn) replaceBtn.disabled = !state.text;
@@ -456,6 +501,7 @@
         onRestore = null, onCopy = null, onOpenPopover = null, onClose = null
       } = options;
 
+      this.hideSelectionPill();
       this.hideInlineActionsToolbar();
       const shadow = this.ensureRoot();
 
@@ -519,9 +565,6 @@
     }
 
     hideInlineActionsToolbar() { this.clearSlot("toolbar"); }
-
-    /** Rezervovaný hook pro PísařIO v2.0 (plovoucí ikonka v rohu editovatelného pole). */
-    attachFieldPill(_editableElement) {}
   }
 
   globalThis.PisarOverlay = PisarOverlay;

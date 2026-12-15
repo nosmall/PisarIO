@@ -5,6 +5,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Nastavení • PísařIO</title>
     <link rel="stylesheet" href="./options.css" />
+    <link rel="stylesheet" href="./options-components.css" />
+    <link rel="stylesheet" href="./options-stats.css" />
     <link rel="stylesheet" href="./options-wizard.css" />
   </head>
   <body>
@@ -15,7 +17,7 @@
           <div>
             <h1>
               PísařIO • Nastavení
-              <span id="app-version-badge" class="app-version-tag">v1.4.0</span>
+              <span id="app-version-badge" class="app-version-tag">v1.7.3</span>
             </h1>
             <p class="subtitle">
               Lokální i cloudová korektura a překlad textu (zkratka <kbd>Alt+Q</kbd>)
@@ -36,6 +38,9 @@
         </button>
         <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="templates">
           Šablony akcí (Prompty)
+        </button>
+        <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="stats">
+          AI Statistiky
         </button>
         <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="privacy">
           Soukromí &amp; Blacklist
@@ -117,13 +122,24 @@
                     <input
                       type="text"
                       id="profile-model"
-                      list="profile-models-datalist"
                       required
+                      autocomplete="off"
+                      spellcheck="false"
                       placeholder="gemma3:12b nebo google/gemini-2.5-flash"
                     />
-                    <datalist id="profile-models-datalist"></datalist>
+                    <button
+                      type="button"
+                      id="btn-toggle-models"
+                      class="btn btn-secondary model-picker-toggle"
+                      title="Otevřít seznam načtených modelů"
+                      aria-label="Otevřít seznam načtených modelů"
+                      hidden
+                    >
+                      ▾
+                    </button>
                     <button type="button" id="btn-load-models" class="btn btn-secondary">Načíst modely</button>
                   </div>
+                  <div id="profile-models-panel" class="model-picker-panel" hidden></div>
                   <small id="models-status" class="field-hint"></small>
                 </div>
 
@@ -182,6 +198,23 @@
                   <select id="global-readonly-mode">
                     <option value="popover">Plovoucí čtecí bublina (výchozí)</option>
                     <option value="inline">Přímé nahrazení přímo v textu stránky</option>
+                  </select>
+                </label>
+                <label class="field templates-format-field">
+                  <span>Výchozí formát výstupu</span>
+                  <select id="global-output-format">
+                    <option value="plain">Čistý text (výchozí)</option>
+                    <option value="rich">Formátovaný text (Rich Text – Gmail, editory)</option>
+                    <option value="markdown">Markdown (**tučné**, seznamy)</option>
+                  </select>
+                </label>
+                <label class="field templates-pill-field">
+                  <span>Plovoucí ikona při označení textu</span>
+                  <select id="global-selection-pill-mode">
+                    <option value="all">Všude – stránky i textová pole (výchozí)</option>
+                    <option value="editable">Pouze v textových polích (input, editory)</option>
+                    <option value="readonly">Pouze u statického textu na stránce</option>
+                    <option value="off">Vypnuto (pouze menu a zkratky)</option>
                   </select>
                 </label>
                 <button
@@ -278,6 +311,19 @@
                 </label>
 
                 <label class="field">
+                  <span>Formát výstupu</span>
+                  <select id="template-output-format">
+                    <option value="inherit">Dle globálního nastavení</option>
+                    <option value="plain">Čistý text</option>
+                    <option value="rich">Formátovaný text (Rich Text)</option>
+                    <option value="markdown">Markdown</option>
+                  </select>
+                  <small class="field-hint">
+                    Formátovaný text vloží nadpisy, tučné písmo a seznamy do Gmailu či rich-text editorů; v obyčejných textových polích se automaticky převede na čistý text bez hvězdiček.
+                  </small>
+                </label>
+
+                <label class="field">
                   <span>Teplota (kreativita): <strong id="template-temp-value">0.20</strong></span>
                   <input type="range" id="template-temperature" min="0" max="1" step="0.05" value="0.2" />
                   <small class="field-hint">
@@ -298,31 +344,60 @@
           </div>
         </section>
 
-        <!-- 3. Soukromí & Blacklist domén -->
+        <!-- 3. AI Statistiky & Náklady -->
+        <section id="panel-stats" class="tab-panel" role="tabpanel" hidden>
+          <div id="stats-root" class="section-stack"></div>
+        </section>
+
+        <!-- 4. Soukromí & Blacklist domén -->
         <section id="panel-privacy" class="tab-panel" role="tabpanel" hidden>
-          <div class="card card-narrow">
-            <h2>Blacklist zakázaných domén</h2>
-            <p class="muted">
-              Na uvedených doménách PísařIO odmítne číst či odesílat jakýkoliv text a zobrazí varování.
-              Zadej jednu doménu na řádek; podporovány jsou zástupné vzory jako <code>*.banka.cz</code> i domény typu <code>1password.com</code> (chrání i subdomény).
-            </p>
-            <div class="inline-alert inline-alert-info">
-              Pole s heslem (<code>type="password"</code>) a platební vstupy (<code>autocomplete="cc-*"</code>) jsou blokovány automaticky na všech webech.
-            </div>
-            <form id="blacklist-form" class="form-stack">
-              <label class="field">
-                <span>Zakázané domény (1 na řádek)</span>
-                <textarea
-                  id="blacklist-textarea"
-                  rows="10"
-                  spellcheck="false"
-                  placeholder="vault.bitwarden.com&#10;1password.com&#10;*.banka.cz"
-                ></textarea>
-              </label>
-              <div class="form-actions">
-                <button type="submit" class="btn btn-primary">Uložit Blacklist</button>
+          <div class="privacy-grid">
+            <div class="card">
+              <h2>Blacklist zakázaných domén</h2>
+              <p class="muted">
+                Na uvedených doménách PísařIO odmítne číst či odesílat jakýkoliv text a zobrazí varování.
+                Zadej jednu doménu na řádek; podporovány jsou zástupné vzory jako <code>*.banka.cz</code> i domény typu <code>1password.com</code> (chrání i subdomény).
+              </p>
+              <div class="inline-alert inline-alert-info">
+                Pole s heslem (<code>type="password"</code>) a platební vstupy (<code>autocomplete="cc-*"</code>) jsou blokovány automaticky na všech webech.
               </div>
-            </form>
+              <form id="blacklist-form" class="form-stack">
+                <label class="field">
+                  <span>Zakázané domény (1 na řádek)</span>
+                  <textarea
+                    id="blacklist-textarea"
+                    rows="10"
+                    spellcheck="false"
+                    placeholder="vault.bitwarden.com&#10;1password.com&#10;*.banka.cz"
+                  ></textarea>
+                </label>
+                <div class="form-actions">
+                  <button type="submit" class="btn btn-primary">Uložit Blacklist</button>
+                </div>
+              </form>
+            </div>
+
+            <div class="card">
+              <h2>Domény se skrytou plovoucí ikonou</h2>
+              <p class="muted">
+                Na těchto webech se po označení textu nezobrazuje plovoucí ikona PísařIO, ale klasické kontextové menu a klávesové zkratky (<kbd>Alt+Q</kbd>) nadále fungují.
+                Weby sem můžeš přidat ručně nebo kliknutím na „Skrýt na tomto webu“ přímo v pilulce.
+              </p>
+              <form id="pill-hidden-domains-form" class="form-stack">
+                <label class="field">
+                  <span>Skryté domény pro plovoucí ikonu (1 na řádek)</span>
+                  <textarea
+                    id="pill-hidden-domains-textarea"
+                    rows="8"
+                    spellcheck="false"
+                    placeholder="notion.so&#10;medium.com&#10;*.example.com"
+                  ></textarea>
+                </label>
+                <div class="form-actions">
+                  <button type="submit" class="btn btn-primary">Uložit skryté domény</button>
+                </div>
+              </form>
+            </div>
           </div>
         </section>
 
@@ -576,7 +651,7 @@
                     Aktualizace spravuje automaticky <strong>Chrome Web Store</strong>.
                   </p>
                 </div>
-                <span id="about-version" class="badge badge-accent">v1.4.0</span>
+                <span id="about-version" class="badge badge-accent">v1.7.3</span>
               </div>
 
               <div class="about-meta-row">

@@ -313,7 +313,32 @@
     span.addEventListener("blur", () => { span.style.backgroundColor = "rgba(37, 99, 235, 0.04)"; });
   }
 
-  function createReplacementSpan(id, textValue, { multiBlock = false } = {}) {
+  function renderReplacementContent(span, textValue, outputFormat) {
+    const richFormat = globalThis.PisarRichFormat || null;
+    const useRich =
+      outputFormat === "rich" &&
+      Boolean(richFormat && typeof richFormat.buildRichDomFragment === "function");
+
+    if (useRich) {
+      span.dataset.pisarioRich = "true";
+      span.style.whiteSpace = "normal";
+      if (richFormat.hasRichFormatting(textValue)) {
+        span.style.display = "block";
+        span.style.textDecorationLine = "none";
+      }
+      span.replaceChildren(richFormat.buildRichDomFragment(textValue, document));
+    } else {
+      delete span.dataset.pisarioRich;
+      span.textContent = textValue;
+      if (textValue.includes("\n")) span.style.whiteSpace = "pre-wrap";
+    }
+  }
+
+  function createReplacementSpan(id, textValue, { multiBlock = false, outputFormat = "plain" } = {}) {
+    const richFormat = globalThis.PisarRichFormat || null;
+    const isRichBlock =
+      outputFormat === "rich" &&
+      Boolean(richFormat && richFormat.hasRichFormatting(textValue));
     const span = document.createElement("span");
     span.className = "pisario-inline-replaced";
     span.dataset.pisarioInlineId = id;
@@ -324,8 +349,8 @@
       "Přeloženo přes PísařIO • klikni pro zobrazení akcí nebo vrácení originálu"
     );
     span.title = "Přeloženo přes PísařIO • kliknutím vrátíš originál nebo zobrazíš akce";
-    span.textContent = textValue;
-    applyInlineStyles(span, textValue, { multiBlock });
+    applyInlineStyles(span, textValue, { multiBlock: multiBlock || isRichBlock });
+    renderReplacementContent(span, textValue, outputFormat);
     return span;
   }
 
@@ -342,7 +367,7 @@
       usedFallback: entry.usedFallback,
       onRestore: () => restoreInlineReplacement(entry.id),
       onCopy: async () => {
-        if (entry.onCopy) return entry.onCopy(entry.resultText);
+        if (entry.onCopy) return entry.onCopy(entry.resultText, entry.outputFormat);
         if (globalThis.PisarDomHelpers?.copyTextSafe) {
           return globalThis.PisarDomHelpers.copyTextSafe(entry.resultText);
         }
@@ -357,12 +382,13 @@
               anchorRect: entry.span.getBoundingClientRect(),
               profileName: entry.profileName,
               usedFallback: entry.usedFallback,
+              outputFormat: entry.outputFormat,
               updateText: (nextText, meta = {}) => {
                 if (!entry.span.isConnected) return false;
                 const value = String(nextText ?? "");
                 entry.resultText = value;
-                entry.span.textContent = value;
-                if (value.includes("\n")) entry.span.style.whiteSpace = "pre-wrap";
+                if (meta.outputFormat) entry.outputFormat = meta.outputFormat;
+                renderReplacementContent(entry.span, value, entry.outputFormat);
                 if (meta.profileName) entry.profileName = meta.profileName;
                 if (typeof meta.usedFallback === "boolean") entry.usedFallback = meta.usedFallback;
                 return true;
@@ -456,7 +482,11 @@
     const textValue = String(resultText ?? "");
     const originalText = workingRange.toString();
     const id = `pisario-inline-${++idCounter}-${Date.now().toString(36)}`;
-    const span = createReplacementSpan(id, textValue, { multiBlock: Boolean(check.multiBlock) });
+    const outputFormat = opts.outputFormat || "plain";
+    const span = createReplacementSpan(id, textValue, {
+      multiBlock: Boolean(check.multiBlock),
+      outputFormat
+    });
 
     let restoreData;
     if (check.multiBlock) {
@@ -496,6 +526,7 @@
       ...restoreData,
       originalText,
       resultText: textValue,
+      outputFormat,
       profileName: opts.profileName || "",
       usedFallback: Boolean(opts.usedFallback),
       overlay: opts.overlay || null,

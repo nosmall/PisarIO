@@ -24,6 +24,9 @@ import {
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT_DIR = path.resolve(__dirname, "..");
 const EXT_DIR = path.join(ROOT_DIR, "pisario-extension");
+const MANIFEST_VERSION = JSON.parse(
+  fs.readFileSync(path.join(EXT_DIR, "manifest.json"), "utf8")
+).version;
 const EXPECTED_PERMISSIONS = [
   "activeTab",
   "contextMenus",
@@ -107,15 +110,15 @@ function decodeSimpleRgbaPng(pngBuffer) {
   return { ...meta, rgba };
 }
 
-describe("v1.4.0 manifest.json - Chrome Web Store compliance", () => {
-  it("splňuje verzi 1.4.0, limit popisu <= 132, přesných 5 oprávnění a čistou typografii", () => {
+describe("v1.4+ manifest.json - Chrome Web Store compliance", () => {
+  it("splňuje SemVer verzi, limit popisu <= 132, přesných 5 oprávnění a čistou typografii", () => {
     const manifestPath = path.join(EXT_DIR, "manifest.json");
     const rawText = fs.readFileSync(manifestPath, "utf8");
     assert.equal(rawText.includes("\u2014"), false, "manifest.json nesmí obsahovat em-dash (U+2014).");
 
     const manifest = JSON.parse(rawText);
     assert.equal(manifest.manifest_version, 3);
-    assert.equal(manifest.version, "1.4.0");
+    assert.match(manifest.version, /^\d+\.\d+\.\d+$/, "manifest.version musí být platný SemVer (x.y.z).");
     assert.equal(typeof manifest.description, "string");
     assert.ok(manifest.description.trim().length > 0);
     assert.ok(
@@ -174,7 +177,7 @@ describe("pack-release.mjs - GitHub & Chrome Web Store ZIP balíčky + pre-pack 
     const tmpOut = fs.mkdtempSync(path.join(os.tmpdir(), "pisario-v14-pack-"));
     try {
       const report = buildReleaseArchives({ rootDir: ROOT_DIR, outDir: tmpOut, target: "all" });
-      assert.equal(report.version, "1.4.0");
+      assert.equal(report.version, MANIFEST_VERSION);
       assert.equal(report.artifacts.length, 2);
 
       const sumsText = fs.readFileSync(report.checksumPath, "utf8");
@@ -187,8 +190,8 @@ describe("pack-release.mjs - GitHub & Chrome Web Store ZIP balíčky + pre-pack 
 
       const ghArt = report.artifacts.find((a) => a.kind === "github");
       const wsArt = report.artifacts.find((a) => a.kind === "webstore");
-      assert.equal(ghArt.fileName, "pisario-github-v1.4.0.zip");
-      assert.equal(wsArt.fileName, "pisario-webstore-v1.4.0.zip");
+      assert.equal(ghArt.fileName, `pisario-github-v${MANIFEST_VERSION}.zip`);
+      assert.equal(wsArt.fileName, `pisario-webstore-v${MANIFEST_VERSION}.zip`);
 
       const ghEntries = readZipEntries(fs.readFileSync(ghArt.filePath));
       const wsEntries = readZipEntries(fs.readFileSync(wsArt.filePath));
@@ -268,7 +271,7 @@ describe("generate-store-assets.mjs - Chrome Web Store grafika a 24-bit RGB PNG 
   });
 });
 
-describe("CDP E2E (v1.4) - Stabilní dev ID, v1.4.0 badge, čistý tab a karta O aplikaci", () => {
+describe("CDP E2E (v1.4+) - Stabilní dev ID, aktuální badge verze, čistý tab a karta O aplikaci", () => {
   it("načte rozbalené rozšíření v reálném Chrome bez #update-banner a bez konzolových chyb", async () => {
     const chromePath = findChromiumBinary();
     assert.ok(chromePath, "Nenalezen lokální prohlížeč Chrome/Edge pro CDP test.");
@@ -300,12 +303,12 @@ describe("CDP E2E (v1.4) - Stabilní dev ID, v1.4.0 badge, čistý tab a karta O
         };
       })()`);
 
-      assert.equal(uiState.versionTag, "v1.4.0");
-      assert.equal(uiState.hasUpdateBanner, false, "Banner #update-banner musí být v v1.4.0 odstraněn.");
+      assert.equal(uiState.versionTag, `v${MANIFEST_VERSION}`);
+      assert.equal(uiState.hasUpdateBanner, false, "Banner #update-banner musí být odstraněn.");
       assert.equal(uiState.backupTabLabel, "Záloha & Synchronizace");
       assert.equal(uiState.hasAboutCard, true, "Chybí karta #about-card.");
       assert.equal(uiState.aboutVisible, true, "Karta #about-card musí být viditelná v záložce Záloha & Synchronizace.");
-      assert.ok(uiState.aboutText.includes("1.4.0"), "Karta #about-card musí zobrazovat verzi 1.4.0.");
+      assert.ok(uiState.aboutText.includes(MANIFEST_VERSION), `Karta #about-card musí zobrazovat verzi ${MANIFEST_VERSION}.`);
       assert.deepEqual(session.getRuntimeErrors(), []);
     } finally {
       await session.close();

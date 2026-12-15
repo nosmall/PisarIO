@@ -10,11 +10,13 @@ import path from "node:path";
 
 const CONTENT_SCRIPT_FILES = [
   "src/ui-overlay-styles.js",
+  "src/rich-format.js",
   "src/ui-overlay.js",
   "src/dom-helpers.js",
   "src/inline-replace.js",
   "src/shortcut-listener.js",
-  "src/content.js"
+  "src/content.js",
+  "src/selection-pill.js"
 ];
 
 const TEST_PAGE_HTML = `<!doctype html>
@@ -30,6 +32,7 @@ const TEST_PAGE_HTML = `<!doctype html>
     p { margin: 14px 0; font-size: 15.5px; }
     code { background: #e2e8f0; padding: 2px 6px; border-radius: 4px; font-size: 13.5px; }
     button { padding: 4px 10px; border-radius: 6px; border: 1px solid #cbd5e1; background: #f1f5f9; cursor: pointer; }
+    #demo-textarea, #demo-ce, #demo-password { display: block; width: 100%; box-sizing: border-box; margin-top: 12px; padding: 8px 10px; border: 1px solid #cbd5e1; border-radius: 6px; font: inherit; background: #ffffff; color: #0f172a; }
   </style>
 </head>
 <body>
@@ -39,6 +42,9 @@ const TEST_PAGE_HTML = `<!doctype html>
     <p id="demo-p1">Artificial intelligence tools help teams write clearer messages across languages every day.</p>
     <p id="demo-p2">The new release includes <strong>instant inline translation</strong> and <em>lossless undo</em> for every paragraph.</p>
     <p id="demo-p3">Druhý odstavec pro test blokové hranice a zakázaných prvků: <code id="demo-code">const x = 42;</code> a <button id="demo-btn" type="button">Tlačítko</button>.</p>
+    <textarea id="demo-textarea" rows="3">Toto je testovaci veta s preklepem pro pilulku.</textarea>
+    <div id="demo-ce" contenteditable="true">Upravitelná věta v editoru pro PísařIO.</div>
+    <input id="demo-password" type="password" value="tajneheslo123" />
   </article>
   ${CONTENT_SCRIPT_FILES.map((file) => `<script src="/${file}"></script>`).join("\n  ")}
 </body>
@@ -59,6 +65,16 @@ const CONTENT_CHROME_MOCK = `
     domainBlacklist: []
   });
 
+  localMap.set("pisario_pill_index", {
+    mode: "all",
+    templates: [
+      { id: "fix-grammar-cz", title: "Opravit češtinu a pravopis", shortcut: "Alt+Q", isDefault: true },
+      { id: "translate-smart-cz-en", title: "Přeložit (CZ ↔ EN)", shortcut: "Alt+C+C", isDefault: false }
+    ],
+    domainBlacklist: [],
+    pillHiddenDomains: []
+  });
+
   window.__PISARIO_TEST_BRIDGE__ = {
     sentMessages,
     clearSent() { sentMessages.length = 0; },
@@ -75,6 +91,13 @@ const CONTENT_CHROME_MOCK = `
       localMap.set("pisario_shortcuts_index", structuredClone(nextVal));
       for (const fn of storageListeners) {
         fn({ pisario_shortcuts_index: { oldValue, newValue: structuredClone(nextVal) } }, "local");
+      }
+    },
+    setPillIndex(nextVal) {
+      const oldValue = localMap.get("pisario_pill_index");
+      localMap.set("pisario_pill_index", structuredClone(nextVal));
+      for (const fn of storageListeners) {
+        fn({ pisario_pill_index: { oldValue, newValue: structuredClone(nextVal) } }, "local");
       }
     }
   };
@@ -93,6 +116,9 @@ const CONTENT_CHROME_MOCK = `
             profileName: "Lokální Ollama",
             usedFallback: false
           };
+        }
+        if (msg?.type === "PISARIO_MUTE_PILL_DOMAIN") {
+          return { ok: true, domain: window.location.hostname };
         }
         return { ok: true };
       },

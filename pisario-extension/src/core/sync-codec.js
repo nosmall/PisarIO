@@ -70,13 +70,16 @@ export function stripApiKeysForSync(settings) {
     version: normalized.version,
     defaultTemplateId: normalized.defaultTemplateId,
     readonlyResultMode: normalized.readonlyResultMode,
+    outputFormat: normalized.outputFormat,
+    selectionPillMode: normalized.selectionPillMode,
     fallbackChain: [...normalized.fallbackChain],
     profiles: normalized.profiles.map((profile) => {
       const { apiKey: _omitted, ...safeProfile } = profile;
       return safeProfile;
     }),
     templates: normalized.templates.map((tpl) => ({ ...tpl })),
-    domainBlacklist: [...normalized.domainBlacklist]
+    domainBlacklist: [...normalized.domainBlacklist],
+    pillHiddenDomains: [...normalized.pillHiddenDomains]
   };
 }
 
@@ -458,7 +461,8 @@ export async function decodeSyncRecordsToSettings(
     Array.isArray(parsed) ||
     (!Array.isArray(parsed.profiles) &&
       !Array.isArray(parsed.templates) &&
-      !Array.isArray(parsed.domainBlacklist))
+      !Array.isArray(parsed.domainBlacklist) &&
+      !Array.isArray(parsed.pillHiddenDomains))
   ) {
     return {
       status: "invalid",

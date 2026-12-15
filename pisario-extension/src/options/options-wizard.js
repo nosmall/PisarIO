@@ -2,12 +2,13 @@
  * 5-krokový Průvodce nastavením (Onboarding Wizard) pro PísařIO v1.2.
  * Čistý DOM bez externích závislostí – kdykoliv znovu spustitelný z hlavičky bez ničení dat.
  */
-import { DEFAULT_TEMPLATES, LIMITS, PROFILE_PRESETS, READONLY_MODES } from "../core/defaults.js";
+import { DEFAULT_TEMPLATES, LIMITS, PROFILE_PRESETS, READONLY_MODES, SELECTION_PILL_MODES } from "../core/defaults.js";
 import { isOpenRouterUrl, validateProfileBaseUrl } from "../core/domain-utils.js";
 import { validatePassphrase } from "../core/backup-crypto.js";
 import { addMissingDefaultTemplates, exportEncryptedBackupJson, importConfigWithReport, inspectImportJson, markOnboardingCompleted } from "../storage.js";
 import { getSyncOverview, pullSettingsFromSync, setSyncEnabled, unlockEncryptedKeyVault, uploadEncryptedKeyVault } from "../sync-manager.js";
 import { createShortcutRecorder, evaluateShortcutCandidate } from "./options-templates.js";
+import { createModelPicker } from "./model-picker.js";
 
 const STEPS = Object.freeze([
   { id: 1, short: "Start", title: "Krok 1 z 5 • Vítej v PísařIO" },
@@ -21,6 +22,14 @@ const SAMPLES = Object.freeze({
   cs: "Dobry den, posilam vam kratkou zpravu s par preklepy a bez hacku aby jsme otestovali ze PisarIO funguje spravne.",
   en: "Hello team, could you please review the attached draft before Friday? Let me know if anything needs clarification."
 });
+
+const PILL_MODE_OPTIONS = Object.freeze([
+  [SELECTION_PILL_MODES.ALL, "Všude – stránky i textová pole (výchozí)", "Všude"],
+  [SELECTION_PILL_MODES.EDITABLE, "Pouze v textových polích (input, editory)", "Jen textová pole"],
+  [SELECTION_PILL_MODES.READONLY, "Pouze u statického textu na stránce", "Jen statický text"],
+  [SELECTION_PILL_MODES.OFF, "Vypnuto (pouze menu a zkratky)", "Vypnuto"]
+]);
+const VALID_PILL_MODES = new Set(Object.values(SELECTION_PILL_MODES));
 
 function el(tag, props = {}, ...children) {
   const node = document.createElement(tag);
@@ -133,6 +142,7 @@ export function createWizardController({ getState, onSave, onSettingsReplaced, n
   let startChoice = "fresh";
   let syncOverview = null;
   let activeRecorder = null;
+  let activeModelPicker = null;
   let stepNextValidator = null;
   let aiDraft = null;
   let step4Draft = null;
@@ -141,6 +151,8 @@ export function createWizardController({ getState, onSave, onSettingsReplaced, n
   const stopRecorder = () => {
     activeRecorder?.stop({ restoreHint: true });
     activeRecorder = null;
+    activeModelPicker?.destroy();
+    activeModelPicker = null;
   };
 
   async function refreshSync() {
@@ -183,7 +195,8 @@ export function createWizardController({ getState, onSave, onSettingsReplaced, n
       defaultTemplateId: s.defaultTemplateId,
       shortcutTemplateId: targetId,
       shortcutValue: s.templates.find((t) => t.id === targetId)?.shortcut || "",
-      readonlyResultMode: s.readonlyResultMode === READONLY_MODES.INLINE ? READONLY_MODES.INLINE : READONLY_MODES.POPOVER
+      readonlyResultMode: s.readonlyResultMode === READONLY_MODES.INLINE ? READONLY_MODES.INLINE : READONLY_MODES.POPOVER,
+      selectionPillMode: VALID_PILL_MODES.has(s.selectionPillMode) ? s.selectionPillMode : SELECTION_PILL_MODES.ALL
     };
   }
 
@@ -343,8 +356,15 @@ export function createWizardController({ getState, onSave, onSettingsReplaced, n
     ));
 
     const urlInput = inp("url", "wizard-primary-url", aiDraft.primaryUrl, "http://127.0.0.1:11434/v1", (v) => { aiDraft.primaryUrl = v; });
-    const datalist = el("datalist", { id: "wizard-primary-models" });
-    const modelInput = inp("text", "wizard-primary-model", aiDraft.primaryModel, "gemma3:12b nebo google/gemini-2.5-flash", (v) => { aiDraft.primaryModel = v; }, { list: "wizard-primary-models" });
+    const modelInput = inp("text", "wizard-primary-model", aiDraft.primaryModel, "gemma3:12b nebo google/gemini-2.5-flash", (v) => { aiDraft.primaryModel = v; }, { autocomplete: "off", spellcheck: false });
+    const toggleModelsBtn = el("button", { type: "button", id: "wizard-btn-toggle-models", className: "btn btn-secondary btn-sm model-picker-toggle", text: "▾", title: "Otevřít seznam načtených modelů", "aria-label": "Otevřít seznam načtených modelů", hidden: true });
+    const modelsPanel = el("div", { id: "wizard-primary-models-panel", className: "model-picker-panel", hidden: true });
+    activeModelPicker = createModelPicker({
+      inputEl: modelInput,
+      panelEl: modelsPanel,
+      toggleBtn: toggleModelsBtn,
+      onSelect: (modelId) => { aiDraft.primaryModel = modelId; }
+    });
     const keyInput = inp("password", "wizard-primary-key", aiDraft.primaryKey, "sk-or-v1-…", (v) => { aiDraft.primaryKey = v; }, { autocomplete: "off", spellcheck: false });
     const primaryAlert = el("div", { id: "wizard-primary-alert", className: "inline-alert", hidden: true });
 
@@ -370,8 +390,9 @@ export function createWizardController({ getState, onSave, onSettingsReplaced, n
       return runBusy(loadModelsBtn, primaryAlert, "Načítám dostupné modely…", "Nepodařilo se kontaktovat Service Worker PísařIO.", async () => {
         const res = await chrome.runtime.sendMessage({ type: "PISARIO_LIST_MODELS", profile });
         if (res?.ok && Array.isArray(res.models)) {
-          datalist.replaceChildren(...res.models.map((m) => el("option", { value: m })));
-          setAlert(primaryAlert, res.models.length > 0 ? `Načteno ${res.models.length} modelů – vyber v poli Název modelu.` : "Server nevrátil žádné modely.", res.models.length > 0 ? "success" : "info");
+          const items = Array.isArray(res.modelItems) && res.modelItems.length > 0 ? res.modelItems : res.models;
+          activeModelPicker?.setModels(items, { sourceUrl: check.normalizedUrl, openPanel: items.length > 0 });
+          setAlert(primaryAlert, items.length > 0 ? `Načteno ${items.length} modelů – vyber ze seznamu výše.` : "Server nevrátil žádné modely.", items.length > 0 ? "success" : "info");
         } else {
           setAlert(primaryAlert, res?.error || "Modely se nepodařilo načíst.", "error");
         }
@@ -379,7 +400,7 @@ export function createWizardController({ getState, onSave, onSettingsReplaced, n
     }, { id: "wizard-btn-load-models" });
     const testPrimaryBtn = btn("Otestovat spojení", "btn btn-secondary btn-sm", () => testProfile(testPrimaryBtn, primaryAlert, buildPrimary, "spojení"), { id: "wizard-btn-test-primary" });
 
-    body.append(section("Primární AI profil", presetRow, field("Base URL", urlInput), el("div", { className: "field" }, el("label", { htmlFor: "wizard-primary-model", text: "Název modelu" }), row(modelInput, datalist, loadModelsBtn)), aiDraft.preset === "openrouter" ? field("OpenRouter API klíč", keyInput) : null, row(testPrimaryBtn), primaryAlert));
+    body.append(section("Primární AI profil", presetRow, field("Base URL", urlInput), el("div", { className: "field" }, el("label", { htmlFor: "wizard-primary-model", text: "Název modelu" }), row(modelInput, toggleModelsBtn, loadModelsBtn), modelsPanel), aiDraft.preset === "openrouter" ? field("OpenRouter API klíč", keyInput) : null, row(testPrimaryBtn), primaryAlert));
 
     if (aiDraft.preset !== "openrouter") {
       const orKey = inp("password", "wizard-or-key", aiDraft.backupKey, "sk-or-v1-… (volitelné)", (v) => { aiDraft.backupKey = v; }, { autocomplete: "off", spellcheck: false });
@@ -549,6 +570,12 @@ export function createWizardController({ getState, onSave, onSettingsReplaced, n
       );
     };
 
+    const pillSelect = el(
+      "select",
+      { id: "wizard-selection-pill-mode", on: { change: (e) => { step4Draft.selectionPillMode = e.target.value; } } },
+      PILL_MODE_OPTIONS.map(([val, label]) => el("option", { value: val, text: label, selected: val === step4Draft.selectionPillMode }))
+    );
+
     body.append(
       section("Výchozí šablona a vlastní rychlá zkratka",
         field("Výchozí šablona pro Alt+Q", selectTpl("wizard-default-template", s.templates, step4Draft.defaultTemplateId, (v) => { step4Draft.defaultTemplateId = v; })),
@@ -560,7 +587,8 @@ export function createWizardController({ getState, onSave, onSettingsReplaced, n
         el("div", { className: "wizard-radio-grid" },
           radioCard(READONLY_MODES.POPOVER, "Plovoucí čtecí bublina (výchozí)", "Kompaktní tažitelné okno s připnutím 📌 a přepínačem šablon."),
           radioCard(READONLY_MODES.INLINE, "Přímý překlad přímo v textu stránky", "Přeloží označený odstavec přímo v DOMu, kliknutím vrátíš originál (↩).")
-        )
+        ),
+        field("Plovoucí ikona při označení textu", pillSelect)
       )
     );
 
@@ -574,7 +602,8 @@ export function createWizardController({ getState, onSave, onSettingsReplaced, n
         return false;
       }
       const templates = cur.templates.map((t) => (t.id === step4Draft.shortcutTemplateId ? { ...t, shortcut: check.normalized } : t));
-      await onSave({ ...cur, defaultTemplateId: step4Draft.defaultTemplateId, readonlyResultMode: step4Draft.readonlyResultMode, templates }, "");
+      const selectionPillMode = VALID_PILL_MODES.has(pillSelect.value) ? pillSelect.value : step4Draft.selectionPillMode;
+      await onSave({ ...cur, defaultTemplateId: step4Draft.defaultTemplateId, readonlyResultMode: step4Draft.readonlyResultMode, selectionPillMode, templates }, "");
       return true;
     };
   }
@@ -611,12 +640,15 @@ export function createWizardController({ getState, onSave, onSettingsReplaced, n
       });
     }, { id: "wizard-btn-sandbox-run" });
 
+    const pillSummary = PILL_MODE_OPTIONS.find(([val]) => val === s.selectionPillMode)?.[2] || "Všude";
+
     body.append(
       el("div", { className: "wizard-summary-grid" },
         sumItem("Aktivní AI Fallback", chain.length > 0 ? chain.join(" → ") : "Žádný aktivní profil"),
         sumItem("Synchronizace", syncOverview?.state?.enabled ? `Aktivní${syncOverview.cloud?.hasKeyVault ? " • Trezor uložen" : ""}` : "Vypnuto (pouze lokálně)"),
         sumItem("Klávesové zkratky", shortcuts.join(" • ")),
-        sumItem("Statický text na webu", s.readonlyResultMode === READONLY_MODES.INLINE ? "Přímý překlad přímo v textu (↩)" : "Kompaktní čtecí bublina (📌)")
+        sumItem("Statický text na webu", s.readonlyResultMode === READONLY_MODES.INLINE ? "Přímý překlad přímo v textu (↩)" : "Kompaktní čtecí bublina (📌)"),
+        sumItem("Plovoucí ikona", pillSummary)
       ),
       section("",
         el("div", { className: "wizard-section-head" }, el("h3", { text: "Živé pískoviště – vyzkoušej PísařIO hned teď" }),

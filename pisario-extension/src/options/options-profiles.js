@@ -3,6 +3,7 @@
  */
 import { PROFILE_PRESETS } from "../core/defaults.js";
 import { validateProfileBaseUrl } from "../core/domain-utils.js";
+import { createModelPicker } from "./model-picker.js";
 
 function createButton(label, className, onClick, { disabled = false, title = "" } = {}) {
   const btn = document.createElement("button");
@@ -26,7 +27,8 @@ export function createProfilesController({ getState, onSave, notify }) {
   const apiKeyInput = document.getElementById("profile-api-key");
   const toggleKeyBtn = document.getElementById("btn-toggle-key");
   const modelInput = document.getElementById("profile-model");
-  const modelsDatalist = document.getElementById("profile-models-datalist");
+  const modelsPanelEl = document.getElementById("profile-models-panel");
+  const toggleModelsBtn = document.getElementById("btn-toggle-models");
   const loadModelsBtn = document.getElementById("btn-load-models");
   const modelsStatusEl = document.getElementById("models-status");
   const connectSecInput = document.getElementById("profile-connect-sec");
@@ -40,6 +42,15 @@ export function createProfilesController({ getState, onSave, notify }) {
   let selectedProfileId = null;
   let isCreatingNew = false;
   let isDirty = false;
+
+  const modelPicker = createModelPicker({
+    inputEl: modelInput,
+    panelEl: modelsPanelEl,
+    toggleBtn: toggleModelsBtn,
+    onSelect: () => {
+      isDirty = true;
+    }
+  });
 
   function setAlert(el, message, variant) {
     if (!message) {
@@ -105,8 +116,13 @@ export function createProfilesController({ getState, onSave, notify }) {
     ttfbSecInput.value = String((profile.firstByteTimeoutMs ?? 8000) / 1000);
     denyDataInput.checked = Boolean(profile.denyDataCollection);
     enabledInput.checked = profile.enabled !== false;
-    modelsStatusEl.textContent = "";
-    modelsDatalist.replaceChildren();
+    const normalizedUrl = validateProfileBaseUrl(profile.baseUrl).normalizedUrl || "";
+    if (!normalizedUrl || modelPicker.getSourceUrl() !== normalizedUrl) {
+      modelsStatusEl.textContent = "";
+      modelPicker.clear();
+    } else {
+      modelPicker.close();
+    }
     setAlert(testResultEl, "", "info");
     updateSecurityWarning();
   }
@@ -295,6 +311,8 @@ export function createProfilesController({ getState, onSave, notify }) {
       ttfbSecInput.value = String(preset.firstByteTimeoutMs / 1000);
       denyDataInput.checked = preset.denyDataCollection;
       isDirty = true;
+      modelsStatusEl.textContent = "";
+      modelPicker.clear();
       updateSecurityWarning();
     });
   });
@@ -305,7 +323,14 @@ export function createProfilesController({ getState, onSave, notify }) {
     toggleKeyBtn.textContent = isHidden ? "Skrýt" : "Zobrazit";
   });
 
-  baseUrlInput.addEventListener("input", updateSecurityWarning);
+  baseUrlInput.addEventListener("input", () => {
+    const normalizedUrl = validateProfileBaseUrl(baseUrlInput.value).normalizedUrl || "";
+    if (modelPicker.getSourceUrl() && modelPicker.getSourceUrl() !== normalizedUrl) {
+      modelPicker.clear();
+      modelsStatusEl.textContent = "";
+    }
+    updateSecurityWarning();
+  });
   apiKeyInput.addEventListener("input", updateSecurityWarning);
   formEl.addEventListener("input", () => {
     isDirty = true;
@@ -331,15 +356,17 @@ export function createProfilesController({ getState, onSave, notify }) {
       });
 
       if (response?.ok && Array.isArray(response.models)) {
-        modelsDatalist.replaceChildren();
-        for (const modelId of response.models) {
-          const opt = document.createElement("option");
-          opt.value = modelId;
-          modelsDatalist.appendChild(opt);
-        }
+        const items =
+          Array.isArray(response.modelItems) && response.modelItems.length > 0
+            ? response.modelItems
+            : response.models;
+        modelPicker.setModels(items, {
+          sourceUrl: urlCheck.normalizedUrl,
+          openPanel: items.length > 0
+        });
         modelsStatusEl.textContent =
-          response.models.length > 0
-            ? `Načteno ${response.models.length} modelů – vyber ze seznamu v poli výše nebo napiš vlastní.`
+          items.length > 0
+            ? `Načteno ${items.length} modelů – vyber ze seznamu výše (nebo kdykoliv otevři tlačítkem ▾).`
             : "Server odpověděl, ale nevrátil žádné modely.";
       } else {
         modelsStatusEl.textContent = response?.error || "Modely se nepodařilo načíst.";

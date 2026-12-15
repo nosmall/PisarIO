@@ -71,6 +71,16 @@
     return isTextControl(el) && !el.readOnly && !el.disabled;
   }
 
+  function getDeepActiveElement(root = document) {
+    let current = root?.activeElement instanceof HTMLElement ? root.activeElement : null;
+    while (current && current.id !== "pisario-root" && current.shadowRoot) {
+      const next = current.shadowRoot.activeElement;
+      if (!(next instanceof HTMLElement) || next === current) break;
+      current = next;
+    }
+    return current;
+  }
+
   function findContentEditableRoot(node) {
     let current = node instanceof HTMLElement ? node : node?.parentElement ?? null;
     let editableRoot = null;
@@ -107,9 +117,98 @@
     return null;
   }
 
-  async function copyTextSafe(text) {
+  const RICH_ELEMENTS_SELECTOR =
+    "strong,b,em,i,ul,ol,li,h1,h2,h3,h4,code,pre,blockquote,a";
+
+  function getRichSignature(root) {
+    const nodes = root.querySelectorAll(RICH_ELEMENTS_SELECTOR);
+    if (nodes.length === 0) return "0:";
+    return `${nodes.length}:${Array.from(nodes, (el) => el.tagName).join(",")}`;
+  }
+
+  function copyRichOffscreen(value, richSource) {
+    const richFormat = globalThis.PisarRichFormat || null;
+    if (!richFormat || typeof richFormat.buildRichDomFragment !== "function") {
+      return false;
+    }
+
+    const prevActive = document.activeElement;
+    const selection = window.getSelection();
+    const savedRanges = [];
+    if (selection) {
+      for (let i = 0; i < selection.rangeCount; i += 1) {
+        try {
+          savedRanges.push(selection.getRangeAt(i).cloneRange());
+        } catch {
+          // Ignoruj neplatný rozsah
+        }
+      }
+    }
+
+    const temp = document.createElement("div");
+    temp.setAttribute("aria-hidden", "true");
+    temp.style.position = "fixed";
+    temp.style.left = "-9999px";
+    temp.style.top = "0";
+    temp.style.opacity = "0";
+    temp.style.pointerEvents = "none";
+    temp.replaceChildren(richFormat.buildRichDomFragment(richSource ?? value, document));
+    (document.body || document.documentElement).appendChild(temp);
+
+    try {
+      if (!selection) return false;
+      const range = document.createRange();
+      range.selectNodeContents(temp);
+      selection.removeAllRanges();
+      selection.addRange(range);
+      return document.execCommand("copy");
+    } catch {
+      return false;
+    } finally {
+      temp.remove();
+      if (selection) {
+        try {
+          selection.removeAllRanges();
+          for (const r of savedRanges) {
+            selection.addRange(r);
+          }
+        } catch {
+          // Obnovení výběru nemusí být možné, pokud uzel zanikl
+        }
+      }
+      if (prevActive instanceof HTMLElement && prevActive.isConnected) {
+        prevActive.focus({ preventScroll: true });
+      }
+    }
+  }
+
+  async function copyTextSafe(text, { html = null, richSource = null } = {}) {
     const value = String(text ?? "");
-    if (!value) return false;
+    const htmlValue = typeof html === "string" && html.trim() ? html : null;
+    if (!value && !htmlValue) return false;
+
+    if (htmlValue) {
+      try {
+        if (
+          navigator.clipboard &&
+          typeof navigator.clipboard.write === "function" &&
+          typeof ClipboardItem === "function"
+        ) {
+          const item = new ClipboardItem({
+            "text/html": new Blob([htmlValue], { type: "text/html" }),
+            "text/plain": new Blob([value], { type: "text/plain" })
+          });
+          await navigator.clipboard.write([item]);
+          return true;
+        }
+      } catch {
+        // Fallback při ztrátě fokusu dokumentu nebo zamítnutí ClipboardItem
+      }
+
+      if (copyRichOffscreen(value, richSource)) {
+        return true;
+      }
+    }
 
     try {
       if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
@@ -166,11 +265,22 @@
 
   async function applyToInputControl(overlay, ctx, payload) {
     const { element, originalFullValue, mode } = ctx;
-    const { result, usedFallback, profileName } = payload;
+    const { result, usedFallback, profileName, outputFormat = "plain" } = payload;
+    const richFormat = globalThis.PisarRichFormat || null;
+    const useRichPlain =
+      outputFormat === "rich" &&
+      Boolean(richFormat && typeof richFormat.renderPlainTextFromMarkdown === "function");
+    const textToInsert = useRichPlain
+      ? richFormat.renderPlainTextFromMarkdown(result)
+      : String(result ?? "");
+    const copyOpts =
+      useRichPlain && typeof richFormat.renderRichHtml === "function"
+        ? { html: richFormat.renderRichHtml(result), richSource: result }
+        : undefined;
 
     // Ochrana proti přepsání souběžného psaní uživatele
     if (!element.isConnected || element.value !== originalFullValue) {
-      await copyTextSafe(result);
+      await copyTextSafe(textToInsert, copyOpts);
       overlay.showToast({
         variant: "info",
         message: "Text v poli se mezitím změnil – výsledek zkopírován do schránky (Ctrl+V)."
@@ -181,7 +291,7 @@
     const start = mode === "editable-input-selection" ? ctx.start : 0;
     const end = mode === "editable-input-selection" ? ctx.end : element.value.length;
     const expectedValue =
-      originalFullValue.slice(0, start) + result + originalFullValue.slice(end);
+      originalFullValue.slice(0, start) + textToInsert + originalFullValue.slice(end);
 
     if (expectedValue === originalFullValue) {
       showCompletionToast(overlay, { usedFallback, profileName, unchanged: true });
@@ -193,26 +303,26 @@
 
     let applied = false;
     try {
-      applied = document.execCommand("insertText", false, result);
+      applied = document.execCommand("insertText", false, textToInsert);
     } catch {
       applied = false;
     }
 
     if (!applied || element.value !== expectedValue) {
-      element.setRangeText(result, start, end, "end");
+      element.setRangeText(textToInsert, start, end, "end");
       element.dispatchEvent(
         new InputEvent("input", {
           bubbles: true,
           cancelable: false,
           inputType: "insertReplacementText",
-          data: result
+          data: textToInsert
         })
       );
       element.dispatchEvent(new Event("change", { bubbles: true }));
     }
 
     if (element.value !== expectedValue) {
-      await copyTextSafe(result);
+      await copyTextSafe(textToInsert, copyOpts);
       overlay.showToast({
         variant: "info",
         message: "Zkopírováno do schránky – vlož přes Ctrl+V"
@@ -223,12 +333,54 @@
     showCompletionToast(overlay, { usedFallback, profileName });
   }
 
+  function dispatchSyntheticRichPaste(host, safeHtml, plainText) {
+    try {
+      if (typeof DataTransfer !== "function" || typeof ClipboardEvent !== "function") {
+        return false;
+      }
+      const dt = new DataTransfer();
+      dt.setData("text/html", safeHtml);
+      dt.setData("text/plain", plainText);
+      const pasteEvent = new ClipboardEvent("paste", {
+        bubbles: true,
+        cancelable: true,
+        clipboardData: dt
+      });
+      host.dispatchEvent(pasteEvent);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   async function applyToContentEditable(overlay, ctx, payload) {
     const { host, originalHostText, originalText, mode } = ctx;
-    const { result, usedFallback, profileName } = payload;
+    const { result, usedFallback, profileName, outputFormat = "plain" } = payload;
+    const richFormat = globalThis.PisarRichFormat || null;
+    const useRich =
+      outputFormat === "rich" &&
+      Boolean(
+        richFormat &&
+          typeof richFormat.renderRichHtml === "function" &&
+          typeof richFormat.renderPlainTextFromMarkdown === "function" &&
+          typeof richFormat.hasRichFormatting === "function"
+      );
+
+    const hasRich = useRich ? Boolean(richFormat.hasRichFormatting(result)) : false;
+    const safeHtml = useRich ? richFormat.renderRichHtml(result) : null;
+    const plainText = useRich
+      ? richFormat.renderPlainTextFromMarkdown(result)
+      : String(result ?? "");
+    const copyFallback = () =>
+      useRich
+        ? copyTextSafe(plainText, { html: safeHtml, richSource: result })
+        : copyTextSafe(result);
+    const clipboardToastMessage = useRich
+      ? "Zkopírováno s formátováním do schránky – vlož přes Ctrl+V"
+      : "Zkopírováno do schránky – vlož přes Ctrl+V";
 
     if (!host.isConnected || host.innerText !== originalHostText) {
-      await copyTextSafe(result);
+      await copyFallback();
       overlay.showToast({
         variant: "info",
         message: "Text v poli se mezitím změnil – výsledek zkopírován do schránky (Ctrl+V)."
@@ -236,7 +388,10 @@
       return;
     }
 
-    if (result.trim() === originalText.trim()) {
+    const isUnchanged = useRich
+      ? !hasRich && plainText.trim() === originalText.trim()
+      : String(result ?? "").trim() === originalText.trim();
+    if (isUnchanged) {
       showCompletionToast(overlay, { usedFallback, profileName, unchanged: true });
       return;
     }
@@ -244,11 +399,8 @@
     host.focus({ preventScroll: true });
     const selection = window.getSelection();
     if (!selection) {
-      await copyTextSafe(result);
-      overlay.showToast({
-        variant: "info",
-        message: "Zkopírováno do schránky – vlož přes Ctrl+V"
-      });
+      await copyFallback();
+      overlay.showToast({ variant: "info", message: clipboardToastMessage });
       return;
     }
 
@@ -262,15 +414,40 @@
         selection.addRange(fullRange);
       }
     } catch {
-      await copyTextSafe(result);
-      overlay.showToast({
-        variant: "info",
-        message: "Zkopírováno do schránky – vlož přes Ctrl+V"
-      });
+      await copyFallback();
+      overlay.showToast({ variant: "info", message: clipboardToastMessage });
       return;
     }
 
     const beforeText = host.innerText;
+    if (useRich) {
+      const beforeRichSig = getRichSignature(host);
+      const hasChanged = () =>
+        host.innerText !== beforeText || getRichSignature(host) !== beforeRichSig;
+
+      try {
+        document.execCommand("insertHTML", false, safeHtml);
+      } catch {
+        // Ověříme výsledek po jednom snímku níže
+      }
+
+      await nextAnimationFrame();
+
+      if (!hasChanged()) {
+        dispatchSyntheticRichPaste(host, safeHtml, plainText);
+        await nextAnimationFrame();
+      }
+
+      if (!hasChanged()) {
+        await copyFallback();
+        overlay.showToast({ variant: "info", message: clipboardToastMessage });
+        return;
+      }
+
+      showCompletionToast(overlay, { usedFallback, profileName });
+      return;
+    }
+
     try {
       document.execCommand("insertText", false, result);
     } catch {
@@ -280,11 +457,8 @@
     await nextAnimationFrame();
 
     if (host.innerText === beforeText) {
-      await copyTextSafe(result);
-      overlay.showToast({
-        variant: "info",
-        message: "Zkopírováno do schránky – vlož přes Ctrl+V"
-      });
+      await copyFallback();
+      overlay.showToast({ variant: "info", message: clipboardToastMessage });
       return;
     }
 
@@ -296,6 +470,7 @@
     isSensitiveField,
     isTextControl,
     isWritableTextControl,
+    getDeepActiveElement,
     findContentEditableRoot,
     getSelectionRect,
     copyTextSafe,

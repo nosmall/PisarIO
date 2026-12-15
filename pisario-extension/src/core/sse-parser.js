@@ -30,10 +30,132 @@ export function extractDeltaFromSseJson(payload) {
   if (typeof choice.delta?.content === "string") {
     return choice.delta.content;
   }
+  if (Array.isArray(choice.delta?.content)) {
+    return choice.delta.content
+      .map((part) => (typeof part?.text === "string" ? part.text : ""))
+      .join("");
+  }
   if (typeof choice.message?.content === "string") {
     return choice.message.content;
   }
   return "";
+}
+
+/**
+ * Detekuje aktivitu interního uvažování (reasoning/thinking) v SSE nebo JSON odpovědi.
+ * Reasoning text se nikdy nepřidává do výstupu uživatele, ale potvrzuje, že model aktivně pracuje.
+ */
+export function hasReasoningActivity(payload) {
+  const choice = payload?.choices?.[0];
+  if (!choice) {
+    return false;
+  }
+  const sources = [choice.delta, choice.message];
+  for (const src of sources) {
+    if (!src || typeof src !== "object") {
+      continue;
+    }
+    if (typeof src.reasoning === "string" && src.reasoning.length > 0) {
+      return true;
+    }
+    if (typeof src.reasoning_content === "string" && src.reasoning_content.length > 0) {
+      return true;
+    }
+    if (Array.isArray(src.reasoning_details) && src.reasoning_details.length > 0) {
+      return true;
+    }
+  }
+  return false;
+}
+
+export function extractFinishReason(payload) {
+  const reason = payload?.choices?.[0]?.finish_reason;
+  return typeof reason === "string" ? reason : "";
+}
+
+function toNonNegativeInt(value) {
+  if (typeof value === "number" && Number.isFinite(value) && value >= 0) {
+    return Math.round(value);
+  }
+  if (typeof value === "string" && value.trim() !== "") {
+    const parsed = Number(value);
+    if (Number.isFinite(parsed) && parsed >= 0) {
+      return Math.round(parsed);
+    }
+  }
+  return null;
+}
+
+function toNonNegativeFloat(value) {
+  if (typeof value === "number" && Number.isFinite(value) && value >= 0) {
+    return value;
+  }
+  if (typeof value === "string" && value.trim() !== "") {
+    const parsed = Number(value);
+    if (Number.isFinite(parsed) && parsed >= 0) {
+      return parsed;
+    }
+  }
+  return null;
+}
+
+/**
+ * Extrahuje skutečně použitý identifikátor modelu z odpovědi API (např. u OpenRouter routerů).
+ */
+export function extractModelFromPayload(payload) {
+  const raw = payload?.model;
+  return typeof raw === "string" ? raw.trim().slice(0, 160) : "";
+}
+
+/**
+ * Extrahuje normalizované metriky tokenů a nákladů (`usage.cost`) z OpenAI/OpenRouter odpovědi.
+ * Vrací `null`, pokud chunk neobsahuje žádný platný objekt `usage`.
+ */
+export function extractUsageFromPayload(payload) {
+  const raw = payload?.usage;
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    return null;
+  }
+
+  const promptTokens = toNonNegativeInt(raw.prompt_tokens ?? raw.input_tokens);
+  const completionTokens = toNonNegativeInt(raw.completion_tokens ?? raw.output_tokens);
+  const explicitTotal = toNonNegativeInt(raw.total_tokens);
+  const totalTokens =
+    explicitTotal !== null
+      ? explicitTotal
+      : promptTokens !== null || completionTokens !== null
+        ? (promptTokens ?? 0) + (completionTokens ?? 0)
+        : null;
+
+  const reasoningTokens = toNonNegativeInt(
+    raw.completion_tokens_details?.reasoning_tokens ??
+      raw.output_tokens_details?.reasoning_tokens ??
+      raw.reasoning_tokens
+  );
+  const cachedTokens = toNonNegativeInt(
+    raw.prompt_tokens_details?.cached_tokens ??
+      raw.input_tokens_details?.cached_tokens ??
+      raw.cached_tokens
+  );
+  const costUsd = toNonNegativeFloat(raw.cost);
+
+  if (
+    promptTokens === null &&
+    completionTokens === null &&
+    totalTokens === null &&
+    costUsd === null
+  ) {
+    return null;
+  }
+
+  return {
+    promptTokens: promptTokens ?? 0,
+    completionTokens: completionTokens ?? 0,
+    totalTokens: totalTokens ?? 0,
+    reasoningTokens: reasoningTokens ?? 0,
+    cachedTokens: cachedTokens ?? 0,
+    costUsd
+  };
 }
 
 export async function readErrorSnippet(response) {
@@ -84,17 +206,27 @@ export function mapHttpError(status, snippet, urlInfo) {
 
 /**
  * Čte Server-Sent Events (SSE) stream z /chat/completions.
- * Volá `onFirstToken()` po prvním neprázdném tokenu a `onChunk()` při každém dalším.
+ * Volá `onFirstToken()` po prvním neprázdném tokenu (včetně reasoning aktivity),
+ * `onChunk()` při každém dalším chunku a volitelně `onMeta()` pro diagnostiku.
  */
 export async function readSseCompletion(
   response,
-  { onFirstToken, onChunk, createStreamError }
+  { onFirstToken, onChunk, onMeta, createStreamError }
 ) {
   const reader = response.body.getReader();
   const decoder = new TextDecoder("utf-8");
   let buffer = "";
   let accumulated = "";
   let gotFirstToken = false;
+
+  const markActivity = () => {
+    if (!gotFirstToken) {
+      gotFirstToken = true;
+      onFirstToken?.();
+    } else {
+      onChunk?.();
+    }
+  };
 
   const processLine = (rawLine) => {
     const line = rawLine.trim();
@@ -114,15 +246,29 @@ export async function readSseCompletion(
             : parsed.error.message || "Chyba během streamování z AI serveru.";
         throw createStreamError ? createStreamError(msg) : new Error(msg);
       }
+      const model = extractModelFromPayload(parsed);
+      if (model) {
+        onMeta?.({ model });
+      }
+      const usage = extractUsageFromPayload(parsed);
+      if (usage) {
+        onMeta?.({ usage });
+        if (gotFirstToken) {
+          onChunk?.();
+        }
+      }
+      const finishReason = extractFinishReason(parsed);
+      if (finishReason) {
+        onMeta?.({ finishReason });
+      }
+      if (hasReasoningActivity(parsed)) {
+        onMeta?.({ sawReasoning: true });
+        markActivity();
+      }
       const delta = extractDeltaFromSseJson(parsed);
       if (delta) {
         accumulated += delta;
-        if (!gotFirstToken) {
-          gotFirstToken = true;
-          onFirstToken?.();
-        } else {
-          onChunk?.();
-        }
+        markActivity();
       }
     } catch (err) {
       if (err && err.name === "PisarClientError") {

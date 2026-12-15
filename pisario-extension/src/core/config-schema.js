@@ -3,7 +3,9 @@
  */
 import {
   LIMITS,
+  OUTPUT_FORMATS,
   READONLY_MODES,
+  SELECTION_PILL_MODES,
   SETTINGS_VERSION,
   cloneDefaultSettings,
   cloneDefaultTemplates
@@ -24,6 +26,26 @@ const VALID_TEMPLATE_READONLY_MODES = new Set([
 const VALID_GLOBAL_READONLY_MODES = new Set([
   READONLY_MODES.POPOVER,
   READONLY_MODES.INLINE
+]);
+
+const VALID_TEMPLATE_OUTPUT_FORMATS = new Set([
+  OUTPUT_FORMATS.INHERIT,
+  OUTPUT_FORMATS.PLAIN,
+  OUTPUT_FORMATS.RICH,
+  OUTPUT_FORMATS.MARKDOWN
+]);
+
+const VALID_GLOBAL_OUTPUT_FORMATS = new Set([
+  OUTPUT_FORMATS.PLAIN,
+  OUTPUT_FORMATS.RICH,
+  OUTPUT_FORMATS.MARKDOWN
+]);
+
+const VALID_SELECTION_PILL_MODES = new Set([
+  SELECTION_PILL_MODES.ALL,
+  SELECTION_PILL_MODES.EDITABLE,
+  SELECTION_PILL_MODES.READONLY,
+  SELECTION_PILL_MODES.OFF
 ]);
 
 function clampNumber(value, min, max, fallback) {
@@ -115,6 +137,12 @@ export function normalizeTemplate(raw, index = 0, validProfileIds = new Set()) {
     ? rawReadonlyMode
     : READONLY_MODES.INHERIT;
 
+  const rawOutputFormat =
+    typeof source.outputFormat === "string" ? source.outputFormat.trim().toLowerCase() : "";
+  const outputFormat = VALID_TEMPLATE_OUTPUT_FORMATS.has(rawOutputFormat)
+    ? rawOutputFormat
+    : OUTPUT_FORMATS.INHERIT;
+
   return {
     id,
     title,
@@ -124,7 +152,8 @@ export function normalizeTemplate(raw, index = 0, validProfileIds = new Set()) {
     temperature,
     enabled,
     shortcut,
-    readonlyMode
+    readonlyMode,
+    outputFormat
   };
 }
 
@@ -232,19 +261,70 @@ export function normalizeSettings(raw) {
     ? rawGlobalReadonlyMode
     : defaults.readonlyResultMode;
 
+  const rawGlobalOutputFormat =
+    typeof raw.outputFormat === "string"
+      ? raw.outputFormat.trim().toLowerCase()
+      : "";
+  const outputFormat = VALID_GLOBAL_OUTPUT_FORMATS.has(rawGlobalOutputFormat)
+    ? rawGlobalOutputFormat
+    : defaults.outputFormat;
+
+  const rawSelectionPillMode =
+    typeof raw.selectionPillMode === "string"
+      ? raw.selectionPillMode.trim().toLowerCase()
+      : "";
+  const selectionPillMode = VALID_SELECTION_PILL_MODES.has(rawSelectionPillMode)
+    ? rawSelectionPillMode
+    : defaults.selectionPillMode;
+
   const domainBlacklist = Array.isArray(raw.domainBlacklist)
     ? normalizeBlacklist(raw.domainBlacklist)
     : defaults.domainBlacklist;
+
+  const pillHiddenDomains = Array.isArray(raw.pillHiddenDomains)
+    ? normalizeBlacklist(raw.pillHiddenDomains)
+    : defaults.pillHiddenDomains;
 
   return {
     version: SETTINGS_VERSION,
     defaultTemplateId,
     readonlyResultMode,
+    outputFormat,
+    selectionPillMode,
     fallbackChain,
     profiles,
     templates,
-    domainBlacklist
+    domainBlacklist,
+    pillHiddenDomains
   };
+}
+
+/**
+ * Určí efektivní formát výstupu (`plain` | `rich` | `markdown`) pro danou šablonu
+ * a globální nastavení. Neplatné nebo zděděné hodnoty padají bezpečně na globální formát / `plain`.
+ */
+export function resolveEffectiveOutputFormat(settings, template) {
+  const rawTemplateFormat =
+    typeof template?.outputFormat === "string"
+      ? template.outputFormat.trim().toLowerCase()
+      : "";
+  if (
+    rawTemplateFormat &&
+    rawTemplateFormat !== OUTPUT_FORMATS.INHERIT &&
+    VALID_GLOBAL_OUTPUT_FORMATS.has(rawTemplateFormat)
+  ) {
+    return rawTemplateFormat;
+  }
+
+  const rawGlobalFormat =
+    typeof settings?.outputFormat === "string"
+      ? settings.outputFormat.trim().toLowerCase()
+      : "";
+  if (VALID_GLOBAL_OUTPUT_FORMATS.has(rawGlobalFormat)) {
+    return rawGlobalFormat;
+  }
+
+  return OUTPUT_FORMATS.PLAIN;
 }
 
 /**
@@ -278,7 +358,8 @@ export function mergeImportedSettings(
   const hasKnownSection =
     Array.isArray(importedRaw.profiles) ||
     Array.isArray(importedRaw.templates) ||
-    Array.isArray(importedRaw.domainBlacklist);
+    Array.isArray(importedRaw.domainBlacklist) ||
+    Array.isArray(importedRaw.pillHiddenDomains);
 
   if (!hasKnownSection) {
     throw new Error(
@@ -298,7 +379,10 @@ export function mergeImportedSettings(
       : existing.templates,
     domainBlacklist: Array.isArray(importedRaw.domainBlacklist)
       ? importedRaw.domainBlacklist
-      : existing.domainBlacklist
+      : existing.domainBlacklist,
+    pillHiddenDomains: Array.isArray(importedRaw.pillHiddenDomains)
+      ? importedRaw.pillHiddenDomains
+      : existing.pillHiddenDomains
   });
 
   if (!preserveExistingKeys) {

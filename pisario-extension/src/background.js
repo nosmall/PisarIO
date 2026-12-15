@@ -8,14 +8,14 @@ import {
   LIMITS,
   READONLY_MODES,
   SHORTCUT_DOUBLE_TAP_MS,
-  SHORTCUT_INDEX_STORAGE_KEY,
   STORAGE_KEY
 } from "./core/defaults.js";
 import { normalizeShortcut, parseShortcut } from "./core/shortcuts.js";
 import {
   buildOriginStripDnrRules,
   isRestrictedBrowserUrl,
-  isUrlBlacklisted
+  isUrlBlacklisted,
+  normalizeDomainPattern
 } from "./core/domain-utils.js";
 import {
   PisarClientError,
@@ -28,16 +28,41 @@ import {
   MENU_TPL_PREFIX,
   rebuildContextMenus
 } from "./context-menus.js";
-import { ensureInitialized, getOnboardingState, getSettings } from "./storage.js";
+import {
+  ensureInitialized,
+  getOnboardingState,
+  getSettings,
+  saveSettings
+} from "./storage.js";
+import {
+  recordCompletionUsage,
+  recordFailureUsage,
+  recordUsageEvent
+} from "./usage-storage.js";
 import {
   handleSyncStorageChange,
-  pullSettingsFromSync
+  pullSettingsFromSync,
+  pushSettingsToSync
 } from "./sync-manager.js";
+import {
+  resolveActiveFrameId,
+  sendMessageToFrame,
+  syncContentIndexes
+} from "./background-content-sync.js";
 
 const activeRequests = new Map();
 let dnrQueue = Promise.resolve();
-let shortcutIndexQueue = Promise.resolve();
 let pendingNativeCommand = null;
+
+function logCompletionUsage(completion, template) {
+  void recordCompletionUsage(completion, template).catch(() => {});
+}
+
+function logFailureUsage(err, template) {
+  if (err instanceof PisarClientError) {
+    void recordFailureUsage(err, template).catch(() => {});
+  }
+}
 
 function isOptionsUrl(url) {
   if (!url) return false;
@@ -88,119 +113,6 @@ function syncDynamicDnrRules(extraProfiles = []) {
   return dnrQueue;
 }
 
-function buildSanitizedShortcutIndex(settings) {
-  const shortcuts = (settings.templates ?? [])
-    .filter((tpl) => tpl.enabled && typeof tpl.shortcut === "string" && tpl.shortcut.trim())
-    .map((tpl) => ({
-      templateId: tpl.id,
-      shortcut: tpl.shortcut.trim()
-    }));
-  return {
-    shortcuts,
-    domainBlacklist: Array.isArray(settings.domainBlacklist)
-      ? [...settings.domainBlacklist]
-      : []
-  };
-}
-
-/**
- * Zapisuje sanitizovaný index klávesových zkratek a blacklistu pro content skripty.
- * Bezpečnostní invariant: NIKDY neobsahuje profily ani API klíče.
- */
-function syncShortcutIndex() {
-  shortcutIndexQueue = shortcutIndexQueue
-    .catch(() => {})
-    .then(async () => {
-      const settings = await getSettings();
-      const index = buildSanitizedShortcutIndex(settings);
-      await chrome.storage.local.set({ [SHORTCUT_INDEX_STORAGE_KEY]: index });
-    });
-  return shortcutIndexQueue;
-}
-
-/**
- * Zjistí aktivní frame v panelu pro Alt+Q (podpora all_frames: true).
- */
-async function resolveActiveFrameId(tabId) {
-  try {
-    const results = await chrome.scripting.executeScript({
-      target: { tabId, allFrames: true },
-      func: () => {
-        const active = document.activeElement;
-        const isEditable = Boolean(
-          active &&
-            (active.tagName === "TEXTAREA" ||
-              active.tagName === "INPUT" ||
-              active.isContentEditable)
-        );
-        const selectionText = String(window.getSelection?.()?.toString() ?? "").trim();
-        return {
-          hasFocus: document.hasFocus(),
-          isEditable,
-          hasSelection: selectionText.length > 0
-        };
-      }
-    });
-
-    if (!Array.isArray(results) || results.length === 0) {
-      return 0;
-    }
-
-    const focusedWithContent = results.find(
-      (entry) =>
-        entry.result?.hasFocus &&
-        (entry.result.hasSelection || entry.result.isEditable)
-    );
-    if (focusedWithContent) {
-      return focusedWithContent.frameId;
-    }
-
-    const focused = results.find((entry) => entry.result?.hasFocus);
-    if (focused) {
-      return focused.frameId;
-    }
-
-    const withSelection = results.find((entry) => entry.result?.hasSelection);
-    if (withSelection) {
-      return withSelection.frameId;
-    }
-
-    return 0;
-  } catch {
-    return 0;
-  }
-}
-
-async function injectContentScripts(tabId, frameId) {
-  const target =
-    typeof frameId === "number" ? { tabId, frameIds: [frameId] } : { tabId };
-  await chrome.scripting.executeScript({
-    target,
-    files: [
-      "src/ui-overlay-styles.js",
-      "src/ui-overlay.js",
-      "src/dom-helpers.js",
-      "src/inline-replace.js",
-      "src/shortcut-listener.js",
-      "src/content.js"
-    ]
-  });
-}
-
-async function sendMessageToFrame(tabId, frameId, message, { allowInject = true } = {}) {
-  const options = typeof frameId === "number" ? { frameId } : undefined;
-  try {
-    return await chrome.tabs.sendMessage(tabId, message, options);
-  } catch (err) {
-    const errMsg = String(err?.message ?? "");
-    if (allowInject && errMsg.includes("Receiving end does not exist")) {
-      await injectContentScripts(tabId, frameId);
-      return chrome.tabs.sendMessage(tabId, message, options);
-    }
-    throw err;
-  }
-}
-
 function getAvailableTemplatesSummary(settings) {
   return settings.templates
     .filter((tpl) => tpl.enabled)
@@ -212,17 +124,18 @@ function getAvailableTemplatesSummary(settings) {
 }
 
 async function runTemplateOnTab(tab, templateId, { frameId = null, frameUrl = null } = {}) {
-  if (!tab?.id || isRestrictedBrowserUrl(tab.url)) {
+  const effectiveUrl = tab?.url || frameUrl || "";
+  if (!tab?.id || isRestrictedBrowserUrl(effectiveUrl)) {
     return;
   }
 
   const settings = await getSettings();
-  const targetFrameId =
+  let targetFrameId =
     typeof frameId === "number" ? frameId : await resolveActiveFrameId(tab.id);
 
   // Defense-in-Depth: kontrola Blacklistu domén jak na top-level URL, tak na URL framu
   if (
-    isUrlBlacklisted(tab.url, settings.domainBlacklist) ||
+    (tab.url && isUrlBlacklisted(tab.url, settings.domainBlacklist)) ||
     (frameUrl && isUrlBlacklisted(frameUrl, settings.domainBlacklist))
   ) {
     try {
@@ -255,19 +168,29 @@ async function runTemplateOnTab(tab, templateId, { frameId = null, frameUrl = nu
 
   const requestId = crypto.randomUUID();
   let extracted;
+  const extractPayload = {
+    type: "PISARIO_EXTRACT_CONTEXT",
+    requestId,
+    templateId: template.id,
+    blacklist: settings.domainBlacklist,
+    limits: {
+      maxFullFieldChars: LIMITS.MAX_FULL_FIELD_CHARS,
+      maxSelectionChars: LIMITS.MAX_SELECTION_CHARS
+    }
+  };
   try {
-    extracted = await sendMessageToFrame(tab.id, targetFrameId, {
-      type: "PISARIO_EXTRACT_CONTEXT",
-      requestId,
-      templateId: template.id,
-      blacklist: settings.domainBlacklist,
-      limits: {
-        maxFullFieldChars: LIMITS.MAX_FULL_FIELD_CHARS,
-        maxSelectionChars: LIMITS.MAX_SELECTION_CHARS
-      }
-    });
+    extracted = await sendMessageToFrame(tab.id, targetFrameId, extractPayload);
   } catch {
-    return;
+    if (targetFrameId !== 0) {
+      try {
+        targetFrameId = 0;
+        extracted = await sendMessageToFrame(tab.id, 0, extractPayload);
+      } catch {
+        return;
+      }
+    } else {
+      return;
+    }
   }
 
   if (!extracted?.ok || !extracted.text) {
@@ -293,6 +216,7 @@ async function runTemplateOnTab(tab, templateId, { frameId = null, frameUrl = nu
     const completion = await executeWithFallback(settings, template, extracted.text, {
       signal: controller.signal
     });
+    logCompletionUsage(completion, template);
 
     const effectiveReadonlyMode =
       !template.readonlyMode || template.readonlyMode === READONLY_MODES.INHERIT
@@ -306,6 +230,7 @@ async function runTemplateOnTab(tab, templateId, { frameId = null, frameUrl = nu
         type: "PISARIO_APPLY_RESULT",
         requestId,
         result: completion.text,
+        outputFormat: completion.outputFormat,
         templateId: template.id,
         templateTitle: template.title,
         profileName: completion.profileName,
@@ -318,6 +243,9 @@ async function runTemplateOnTab(tab, templateId, { frameId = null, frameUrl = nu
   } catch (err) {
     const isCancelled =
       err instanceof PisarClientError && err.code === "USER_CANCELLED";
+    if (!isCancelled) {
+      logFailureUsage(err, template);
+    }
 
     try {
       await sendMessageToFrame(
@@ -351,7 +279,7 @@ async function initializeExtensionState() {
     // Synchronizace je volitelná; případná chyba nesmí zablokovat start rozšíření
   }
   await syncDynamicDnrRules();
-  await syncShortcutIndex();
+  await syncContentIndexes(getSettings, getNativeDefaultShortcut);
   await rebuildContextMenus();
 }
 
@@ -390,7 +318,7 @@ chrome.storage.onChanged.addListener((changes, areaName) => {
     return;
   }
   void syncDynamicDnrRules();
-  void syncShortcutIndex();
+  void syncContentIndexes(getSettings, getNativeDefaultShortcut);
   void rebuildContextMenus();
 });
 
@@ -497,19 +425,96 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return false;
   }
 
+  if (message.type === "PISARIO_OPEN_OPTIONS") {
+    void chrome.runtime.openOptionsPage();
+    sendResponse({ ok: true });
+    return false;
+  }
+
+  if (message.type === "PISARIO_MUTE_PILL_DOMAIN") {
+    const sourceUrl = String(sender.url || sender.tab?.url || "").trim();
+    if (!sourceUrl || isRestrictedBrowserUrl(sourceUrl)) {
+      sendResponse({
+        ok: false,
+        error: "Na této stránce nelze doménu pro plovoucí ikonu skrýt."
+      });
+      return false;
+    }
+
+    const domain = normalizeDomainPattern(sourceUrl);
+    if (!domain) {
+      sendResponse({
+        ok: false,
+        error: "Nepodařilo se určit platnou doménu aktuální stránky."
+      });
+      return false;
+    }
+
+    (async () => {
+      try {
+        const settings = await getSettings();
+        const currentHidden = Array.isArray(settings.pillHiddenDomains)
+          ? settings.pillHiddenDomains
+          : [];
+        const nextHidden = currentHidden.includes(domain)
+          ? currentHidden
+          : [...currentHidden, domain];
+        const saved = await saveSettings({
+          ...settings,
+          pillHiddenDomains: nextHidden
+        });
+        await syncContentIndexes(getSettings, getNativeDefaultShortcut);
+        void pushSettingsToSync(saved, { force: false }).catch(() => {});
+        sendResponse({ ok: true, domain });
+      } catch (err) {
+        sendResponse({
+          ok: false,
+          error: err instanceof Error ? err.message : "Nepodařilo se uložit skrytou doménu."
+        });
+      }
+    })();
+    return true;
+  }
+
   if (message.type === "PISARIO_TRIGGER_SHORTCUT") {
     const templateId =
       typeof message.templateId === "string" ? message.templateId.trim() : "";
-    if (!templateId || !sender.tab?.id) {
-      sendResponse({ ok: false, error: "Chybí platný kontext panelu nebo šablony." });
+    if (!templateId) {
+      sendResponse({ ok: false, error: "Chybí platná šablona akce." });
       return false;
     }
-    void runTemplateOnTab(sender.tab, templateId, {
-      frameId: typeof sender.frameId === "number" ? sender.frameId : null,
-      frameUrl: sender.url ?? null
-    });
-    sendResponse({ ok: true });
-    return false;
+
+    const handleTrigger = (tab) => {
+      if (!tab?.id) {
+        sendResponse({ ok: false, error: "Chybí platný kontext aktivního panelu." });
+        return;
+      }
+      const effectiveUrl = tab.url || sender.url || "";
+      if (isRestrictedBrowserUrl(effectiveUrl)) {
+        sendResponse({ ok: false, error: "Na této systémové stránce PísařIO nemůže pracovat." });
+        return;
+      }
+      void runTemplateOnTab(tab, templateId, {
+        frameId: typeof sender.frameId === "number" ? sender.frameId : null,
+        frameUrl: sender.url ?? null
+      });
+      sendResponse({ ok: true });
+    };
+
+    if (sender.tab?.id) {
+      handleTrigger(sender.tab);
+      return false;
+    }
+
+    (async () => {
+      try {
+        const [activeTab] = await chrome.tabs.query({ active: true, currentWindow: true });
+        handleTrigger(activeTab ?? null);
+      } catch {
+        sendResponse({ ok: false, error: "Nepodařilo se zjistit aktivní panel prohlížeče." });
+      }
+    })();
+    return true;
   }
 
   if (message.type === "PISARIO_RERUN_POPOVER") {
@@ -558,9 +563,11 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         const completion = await executeWithFallback(settings, template, sourceText, {
           signal: controller.signal
         });
+        logCompletionUsage(completion, template);
         sendResponse({
           ok: true,
           result: completion.text,
+          outputFormat: completion.outputFormat,
           templateId: template.id,
           templateTitle: template.title,
           profileName: completion.profileName,
@@ -569,6 +576,9 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       } catch (err) {
         const cancelled =
           err instanceof PisarClientError && err.code === "USER_CANCELLED";
+        if (!cancelled) {
+          logFailureUsage(err, template);
+        }
         sendResponse({
           ok: false,
           cancelled,
@@ -590,6 +600,20 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     (async () => {
       await syncDynamicDnrRules(message.profile ? [message.profile] : []);
       const result = await testProfileConnection(message.profile);
+      if (result.ok) {
+        void recordUsageEvent({
+          profileId: message.profile?.id || "unsaved-profile",
+          profileName: message.profile?.name || "Testovaný profil",
+          model: result.model || message.profile?.model || "neznámý-model",
+          providerKind: result.providerKind,
+          templateId: "__connection_test__",
+          templateTitle: "Test spojení",
+          status: "ok",
+          usedFallback: false,
+          usage: result.usage ?? null,
+          latencyMs: result.latencyMs ?? 0
+        }).catch(() => {});
+      }
       sendResponse(result);
     })();
     return true;
@@ -643,14 +667,17 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
         await syncDynamicDnrRules();
         const completion = await executeWithFallback(settings, template, text);
+        logCompletionUsage(completion, template);
         sendResponse({
           ok: true,
           result: completion.text,
+          outputFormat: completion.outputFormat,
           profileName: completion.profileName,
           usedFallback: completion.usedFallback,
           latencyMs: completion.latencyMs
         });
       } catch (err) {
+        logFailureUsage(err, template);
         sendResponse({
           ok: false,
           error: err instanceof Error ? err.message : "Testovací zpracování selhalo."

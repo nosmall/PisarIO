@@ -3,7 +3,13 @@
  * výchozí šablony pro Alt+Q, rekordéru více klávesových zkratek (včetně Alt+C+C),
  * přepínače režimu čtení ve stránce a doplnění nových výchozích šablon.
  */
-import { DEFAULT_TEMPLATES, READONLY_MODES, SHORTCUT_DOUBLE_TAP_MS } from "../core/defaults.js";
+import {
+  DEFAULT_TEMPLATES,
+  OUTPUT_FORMATS,
+  READONLY_MODES,
+  SELECTION_PILL_MODES,
+  SHORTCUT_DOUBLE_TAP_MS
+} from "../core/defaults.js";
 import {
   detectShortcutConflicts,
   eventToKeyToken,
@@ -43,6 +49,24 @@ function setInlineAlert(el, message, variant = "error") {
   el.hidden = false;
   el.className = `inline-alert inline-alert-${variant}`;
   el.textContent = message;
+}
+
+function normalizeGlobalOutputFormat(value) {
+  if (value === OUTPUT_FORMATS.RICH || value === OUTPUT_FORMATS.MARKDOWN) return value;
+  return OUTPUT_FORMATS.PLAIN;
+}
+
+const VALID_SELECTION_PILL_MODES = new Set(Object.values(SELECTION_PILL_MODES));
+
+function normalizeSelectionPillMode(value) {
+  return VALID_SELECTION_PILL_MODES.has(value) ? value : SELECTION_PILL_MODES.ALL;
+}
+
+function normalizeTemplateOutputFormat(value) {
+  if (value === OUTPUT_FORMATS.PLAIN || value === OUTPUT_FORMATS.RICH || value === OUTPUT_FORMATS.MARKDOWN) {
+    return value;
+  }
+  return OUTPUT_FORMATS.INHERIT;
 }
 
 /**
@@ -277,12 +301,15 @@ export function createTemplatesController({ getState, onSave, onReplaceState, no
   const shortcutInput = byId("template-shortcut");
   const shortcutAlertEl = byId("template-shortcut-alert");
   const readonlyModeSelect = byId("template-readonly-mode");
+  const outputFormatSelect = byId("template-output-format");
   const temperatureInput = byId("template-temperature");
   const tempValueEl = byId("template-temp-value");
   const enabledInput = byId("template-enabled");
   const addBtn = byId("btn-add-template");
   const resetBtn = byId("btn-reset-templates");
   const globalReadonlySelect = byId("global-readonly-mode");
+  const globalOutputFormatSelect = byId("global-output-format");
+  const globalSelectionPillSelect = byId("global-selection-pill-mode");
   const addMissingBtn = byId("btn-add-missing-templates");
 
   let selectedTemplateId = null;
@@ -340,6 +367,9 @@ export function createTemplatesController({ getState, onSave, onReplaceState, no
       template.readonlyMode === READONLY_MODES.POPOVER || template.readonlyMode === READONLY_MODES.INLINE
         ? template.readonlyMode
         : READONLY_MODES.INHERIT;
+    if (outputFormatSelect) {
+      outputFormatSelect.value = normalizeTemplateOutputFormat(template.outputFormat);
+    }
     const temp = typeof template.temperature === "number" ? template.temperature : 0.2;
     temperatureInput.value = String(temp);
     tempValueEl.textContent = temp.toFixed(2);
@@ -352,6 +382,12 @@ export function createTemplatesController({ getState, onSave, onReplaceState, no
     if (globalReadonlySelect) {
       globalReadonlySelect.value =
         settings.readonlyResultMode === READONLY_MODES.INLINE ? READONLY_MODES.INLINE : READONLY_MODES.POPOVER;
+    }
+    if (globalOutputFormatSelect) {
+      globalOutputFormatSelect.value = normalizeGlobalOutputFormat(settings.outputFormat);
+    }
+    if (globalSelectionPillSelect) {
+      globalSelectionPillSelect.value = normalizeSelectionPillMode(settings.selectionPillMode);
     }
     if (addMissingBtn) {
       const existingIds = new Set(settings.templates.map((t) => t.id));
@@ -435,6 +471,11 @@ export function createTemplatesController({ getState, onSave, onReplaceState, no
       if (tpl.readonlyMode === READONLY_MODES.INLINE) {
         title.appendChild(createTag("span", "Přímo ve stránce", "badge badge-accent"));
       }
+      if (tpl.outputFormat === OUTPUT_FORMATS.RICH) {
+        title.appendChild(createTag("span", "Rich Text", "badge badge-accent"));
+      } else if (tpl.outputFormat === OUTPUT_FORMATS.MARKDOWN) {
+        title.appendChild(createTag("span", "Markdown", "badge"));
+      }
       if (tpl.profileId && tpl.allowFallback === false) {
         title.appendChild(createTag("span", "Bez fallbacku", "badge"));
       }
@@ -451,9 +492,10 @@ export function createTemplatesController({ getState, onSave, onReplaceState, no
         ? profileMap.get(tpl.profileId)?.name ?? "Neznámý profil"
         : "Výchozí Fallback řetězec";
       const modeSuffix = tpl.readonlyMode === READONLY_MODES.POPOVER ? " • Čtecí bublina" : "";
+      const formatSuffix = tpl.outputFormat === OUTPUT_FORMATS.PLAIN ? " • Čistý text" : "";
       const meta = createTag(
         "div",
-        `Profil: ${assignedProfile} • Teplota: ${tpl.temperature.toFixed(2)}${modeSuffix}`,
+        `Profil: ${assignedProfile} • Teplota: ${tpl.temperature.toFixed(2)}${modeSuffix}${formatSuffix}`,
         "list-item-meta"
       );
 
@@ -493,6 +535,19 @@ export function createTemplatesController({ getState, onSave, onReplaceState, no
     await onSave({ ...getState(), readonlyResultMode: nextMode }, "Výchozí chování u statického textu uloženo.");
   });
 
+  globalOutputFormatSelect?.addEventListener("change", async () => {
+    const nextFormat = normalizeGlobalOutputFormat(globalOutputFormatSelect.value);
+    await onSave({ ...getState(), outputFormat: nextFormat }, "Výchozí formát výstupu uložen.");
+  });
+
+  globalSelectionPillSelect?.addEventListener("change", async () => {
+    const nextMode = normalizeSelectionPillMode(globalSelectionPillSelect.value);
+    await onSave(
+      { ...getState(), selectionPillMode: nextMode },
+      "Nastavení plovoucí ikony uloženo."
+    );
+  });
+
   addMissingBtn?.addEventListener("click", async () => {
     try {
       const { settings, addedTemplates } = await addMissingDefaultTemplates();
@@ -523,6 +578,7 @@ export function createTemplatesController({ getState, onSave, onReplaceState, no
         allowFallback: true,
         shortcut: "",
         readonlyMode: READONLY_MODES.INHERIT,
+        outputFormat: OUTPUT_FORMATS.INHERIT,
         temperature: 0.2,
         enabled: true
       },
@@ -581,6 +637,7 @@ export function createTemplatesController({ getState, onSave, onReplaceState, no
       allowFallback: profileSelect.value ? allowFallbackInput.checked : true,
       shortcut: shortcutCheck.normalized,
       readonlyMode: readonlyModeSelect.value || READONLY_MODES.INHERIT,
+      outputFormat: normalizeTemplateOutputFormat(outputFormatSelect?.value),
       temperature: Number(temperatureInput.value),
       enabled: enabledInput.checked
     };

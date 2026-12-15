@@ -2,9 +2,19 @@
  * Zero-Chat Guardrail, ochrana proti prompt injection (izolace <user_text>)
  * a bezpečné post-processing očištění výstupu z AI modelu.
  */
+import { OUTPUT_FORMATS } from "./defaults.js";
 
 const TAG_BREAKOUT_RE = /<(\/?\s*user_text\b)/gi;
 const ZERO_WIDTH_ESCAPE = "\u200B";
+
+const FORMAT_INSTRUCTIONS = Object.freeze({
+  [OUTPUT_FORMATS.PLAIN]:
+    "FORMÁT VÝSTUPU: Vrať čistý prostý text bez Markdown značek (**, ###, ` apod.), pokud nebyly v původním textu.",
+  [OUTPUT_FORMATS.RICH]:
+    "FORMÁT VÝSTUPU: Vrať přehledně formátovaný Markdown pro převod do bohatého textu (nadpisy ###, **tučné** zvýraznění klíčových pojmů a názvů prvků uživatelského rozhraní, číslované seznamy 1. a odrážkové seznamy - , inline kód `...` pro názvy souborů, přípony či příkazy, případně odkazy). Nikdy neobaluj celou odpověď do ``` bloků.",
+  [OUTPUT_FORMATS.MARKDOWN]:
+    "FORMÁT VÝSTUPU: Vrať čistý standardní Markdown (nadpisy ##/###, **tučné**, *kurzíva*, seznamy, `kód`, odkazy). Nikdy neobaluj celou odpověď do ```markdown bloků."
+});
 
 const SYSTEM_ENVELOPE_PREFIX = [
   "Jsi PísařIO, přesný textový procesor. Tvým jediným úkolem je provést požadovanou operaci nad textem uvnitř tagu <user_text>.",
@@ -28,14 +38,20 @@ export function escapeUserTextDelimiters(rawText) {
 /**
  * Sestaví pole zpráv (system + user) pro OpenAI-kompatibilní /chat/completions.
  */
-export function buildMessages(templateInstruction, userText) {
+export function buildMessages(templateInstruction, userText, options = {}) {
   const instruction = String(templateInstruction ?? "").trim();
   const safeUserText = escapeUserTextDelimiters(userText);
+  const rawFormat =
+    typeof options?.outputFormat === "string"
+      ? options.outputFormat.trim().toLowerCase()
+      : OUTPUT_FORMATS.PLAIN;
+  const formatInstruction =
+    FORMAT_INSTRUCTIONS[rawFormat] ?? FORMAT_INSTRUCTIONS[OUTPUT_FORMATS.PLAIN];
 
   return [
     {
       role: "system",
-      content: `${SYSTEM_ENVELOPE_PREFIX}\n${instruction}`
+      content: `${SYSTEM_ENVELOPE_PREFIX}\n${instruction}\n\n${formatInstruction}`
     },
     {
       role: "user",

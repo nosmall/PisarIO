@@ -528,15 +528,17 @@ describe("storage.js – onboarding a nedestruktivní addMissingDefaultTemplates
 });
 
 describe("manifest.json & background.js – pořadí skriptů, sanitizovaný index, onboarding a zprávy", () => {
-  it("manifest.json definuje správné pořadí content skriptů pro v1.2", () => {
+  it("manifest.json definuje správné pořadí content skriptů (včetně rich-format.js a selection-pill.js)", () => {
     const manifest = JSON.parse(fs.readFileSync(MANIFEST_PATH, "utf8"));
     assert.deepEqual(manifest.content_scripts[0].js, [
       "src/ui-overlay-styles.js",
+      "src/rich-format.js",
       "src/ui-overlay.js",
       "src/dom-helpers.js",
       "src/inline-replace.js",
       "src/shortcut-listener.js",
-      "src/content.js"
+      "src/content.js",
+      "src/selection-pill.js"
     ]);
   });
 

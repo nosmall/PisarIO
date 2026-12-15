@@ -20,6 +20,19 @@
   let lastRightClickSnapshot = null;
   let activePopoverRerunId = null;
 
+  function rememberSelectionSnapshot(snapshot) {
+    lastRightClickSnapshot = {
+      timestamp: Date.now(),
+      target: snapshot?.target ?? null,
+      activeElement: snapshot?.activeElement ?? null,
+      selectionText: String(snapshot?.selectionText ?? ""),
+      range: snapshot?.range ?? null,
+      inputStart: typeof snapshot?.inputStart === "number" ? snapshot.inputStart : null,
+      inputEnd: typeof snapshot?.inputEnd === "number" ? snapshot.inputEnd : null,
+      anchorRect: snapshot?.anchorRect ?? null
+    };
+  }
+
   function captureRightClickSnapshot(event) {
     const target = event.target instanceof Element ? event.target : null;
     const active = document.activeElement instanceof HTMLElement ? document.activeElement : null;
@@ -54,12 +67,11 @@
 
   document.addEventListener("contextmenu", captureRightClickSnapshot, true);
 
-  function getFreshRightClickSnapshot() {
-    if (
-      lastRightClickSnapshot &&
-      Date.now() - lastRightClickSnapshot.timestamp <= RIGHT_CLICK_TTL_MS
-    ) {
-      return lastRightClickSnapshot;
+  function consumeFreshRightClickSnapshot() {
+    const snap = lastRightClickSnapshot;
+    lastRightClickSnapshot = null;
+    if (snap && Date.now() - snap.timestamp <= RIGHT_CLICK_TTL_MS) {
+      return snap;
     }
     return null;
   }
@@ -84,8 +96,8 @@
     const maxFullFieldChars = limits?.maxFullFieldChars ?? 10000;
     const maxSelectionChars = limits?.maxSelectionChars ?? 40000;
 
-    const snapshot = getFreshRightClickSnapshot();
-    const active = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const snapshot = consumeFreshRightClickSnapshot();
+    const active = dom.getDeepActiveElement ? dom.getDeepActiveElement() : (document.activeElement instanceof HTMLElement ? document.activeElement : null);
     const selection = window.getSelection();
     const liveSelectionText = selection ? selection.toString() : "";
 
@@ -132,16 +144,21 @@
         : null;
 
     if (control) {
-      const start =
-        typeof control.selectionStart === "number"
-          ? control.selectionStart
-          : snapshot?.inputStart ?? 0;
-      const end =
-        typeof control.selectionEnd === "number"
-          ? control.selectionEnd
-          : snapshot?.inputEnd ?? start;
+      const liveStart = typeof control.selectionStart === "number" ? control.selectionStart : 0;
+      const liveEnd = typeof control.selectionEnd === "number" ? control.selectionEnd : liveStart;
+      const useSnapshotRange =
+        liveEnd <= liveStart &&
+        snapshot?.target === control &&
+        typeof snapshot?.inputStart === "number" &&
+        typeof snapshot?.inputEnd === "number" &&
+        snapshot.inputEnd > snapshot.inputStart &&
+        snapshot.inputEnd <= control.value.length &&
+        (!snapshot.selectionText ||
+          control.value.slice(snapshot.inputStart, snapshot.inputEnd) === snapshot.selectionText);
+      const start = useSnapshotRange ? snapshot.inputStart : liveStart;
+      const end = useSnapshotRange ? snapshot.inputEnd : liveEnd;
       const hasRange = end > start;
-      const anchorRect = control.getBoundingClientRect();
+      const anchorRect = snapshot?.anchorRect || control.getBoundingClientRect();
 
       if (!dom.isWritableTextControl(control)) {
         const roText = hasRange ? control.value.slice(start, end) : "";
@@ -205,20 +222,32 @@
     }
 
     // Režim 3 & 2b: contenteditable (Gmail, Slack, Facebook, LinkedIn, X, Reddit)
+    const liveRange =
+      selection && selection.rangeCount > 0 ? selection.getRangeAt(0) : null;
     const activeRange =
-      selection && selection.rangeCount > 0 ? selection.getRangeAt(0) : snapshot?.range ?? null;
+      liveRange && !liveRange.collapsed
+        ? liveRange
+        : snapshot?.range && !snapshot.range.collapsed
+          ? snapshot.range
+          : liveRange;
     const ceHost =
       dom.findContentEditableRoot(activeRange?.commonAncestorContainer) ||
       dom.findContentEditableRoot(active) ||
       dom.findContentEditableRoot(snapshot?.target);
 
     if (ceHost) {
-      const anchorRect = dom.getSelectionRect(selection, ceHost) || snapshot?.anchorRect || null;
+      const anchorRect =
+        (liveRange && !liveRange.collapsed ? dom.getSelectionRect(selection, ceHost) : null) ||
+        snapshot?.anchorRect ||
+        dom.getSelectionRect(selection, ceHost) ||
+        null;
       const selectedInCe = liveSelectionText.trim()
         ? liveSelectionText
         : activeRange && !activeRange.collapsed
           ? activeRange.toString()
-          : "";
+          : snapshot?.selectionText?.trim()
+            ? snapshot.selectionText
+            : "";
 
       if (selectedInCe.trim() && activeRange && !activeRange.collapsed) {
         if (selectedInCe.length > maxSelectionChars) {
@@ -296,6 +325,22 @@
     return { ok: false, reason: "NO_CONTEXT" };
   }
 
+  async function copyFormattedResult(text, outputFormat = "plain") {
+    const value = String(text ?? "");
+    const richFormat = globalThis.PisarRichFormat || null;
+    if (
+      outputFormat === "rich" &&
+      richFormat &&
+      typeof richFormat.renderRichHtml === "function" &&
+      typeof richFormat.renderPlainTextFromMarkdown === "function"
+    ) {
+      const plainText = richFormat.renderPlainTextFromMarkdown(value);
+      const safeHtml = richFormat.renderRichHtml(value);
+      return dom.copyTextSafe(plainText, { html: safeHtml, richSource: value });
+    }
+    return dom.copyTextSafe(value);
+  }
+
   function showInlineAppliedToast(payload) {
     const suffix = payload.usedFallback
       ? ` (záložní profil: ${payload.profileName})`
@@ -315,11 +360,13 @@
       return false;
     }
 
+    const outputFormat = payload.outputFormat || "plain";
     const res = inlineReplace.replaceRangeInline(ctx.range, textToInsert, {
       overlay,
       profileName: payload.profileName,
       usedFallback: payload.usedFallback,
-      onCopy: (text) => dom.copyTextSafe(text),
+      outputFormat,
+      onCopy: (text, format) => copyFormattedResult(text, format || outputFormat),
       onOpenPopover: (entry) => {
         openReadingPopover(
           {
@@ -332,7 +379,8 @@
             ...payload,
             result: entry.resultText,
             profileName: entry.profileName,
-            usedFallback: entry.usedFallback
+            usedFallback: entry.usedFallback,
+            outputFormat: entry.outputFormat || outputFormat
           }
         );
       }
@@ -347,6 +395,7 @@
   }
 
   function openReadingPopover(ctx, payload) {
+    const initialFormat = payload.outputFormat || "plain";
     const canReplace = Boolean(
       typeof ctx.inlineUpdater === "function" ||
         (inlineReplace && ctx.range && inlineReplace.canReplaceRangeInline(ctx.range).ok)
@@ -355,9 +404,11 @@
     const onReplaceInline = canReplace
       ? (currentText, meta) => {
           overlay.hideReadingPopover();
+          const nextFormat = meta?.outputFormat || initialFormat;
           const nextPayload = {
             ...payload,
             result: currentText,
+            outputFormat: nextFormat,
             templateId: meta?.templateId || payload.templateId,
             profileName: meta?.profileName || payload.profileName,
             usedFallback:
@@ -369,7 +420,8 @@
           if (typeof ctx.inlineUpdater === "function") {
             const updated = ctx.inlineUpdater(currentText, {
               profileName: nextPayload.profileName,
-              usedFallback: nextPayload.usedFallback
+              usedFallback: nextPayload.usedFallback,
+              outputFormat: nextFormat
             });
             if (updated) {
               showInlineAppliedToast(nextPayload);
@@ -394,7 +446,8 @@
       profileName: payload.profileName,
       usedFallback: payload.usedFallback,
       resultText: payload.result,
-      onCopy: (text) => dom.copyTextSafe(text),
+      outputFormat: initialFormat,
+      onCopy: (text, format) => copyFormattedResult(text, format || initialFormat),
       onReplaceInline,
       onSwitchTemplate: async (nextTemplateId) => {
         if (activePopoverRerunId) {
@@ -448,13 +501,17 @@
     }
 
     if (ctx.mode === "canvas-clipboard") {
-      await dom.copyTextSafe(payload.result);
+      const outputFormat = payload.outputFormat || "plain";
+      await copyFormattedResult(payload.result, outputFormat);
       const suffix = payload.usedFallback
         ? ` (záložní profil: ${payload.profileName})`
         : "";
       overlay.showToast({
         variant: "info",
-        message: `Zkopírováno do schránky – vlož přes Ctrl+V${suffix}`
+        message:
+          outputFormat === "rich"
+            ? `Zkopírováno s formátováním do schránky – vlož přes Ctrl+V${suffix}`
+            : `Zkopírováno do schránky – vlož přes Ctrl+V${suffix}`
       });
       return;
     }
@@ -532,5 +589,10 @@
     }
 
     return false;
+  });
+
+  globalThis.PisarContentBridge = Object.freeze({
+    overlay,
+    rememberSelectionSnapshot
   });
 })();

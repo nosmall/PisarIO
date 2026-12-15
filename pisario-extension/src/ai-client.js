@@ -3,10 +3,15 @@
  * podporou okamžitého zrušení (AbortSignal) a automatickým Fallback řetězcem.
  */
 import { LIMITS, OPENROUTER_HEADERS } from "./core/defaults.js";
+import { resolveEffectiveOutputFormat } from "./core/config-schema.js";
 import { validateProfileBaseUrl } from "./core/domain-utils.js";
 import { buildMessages, cleanModelOutput } from "./core/prompt-guard.js";
 import {
+  extractFinishReason,
+  extractModelFromPayload,
   extractTextFromJsonPayload,
+  extractUsageFromPayload,
+  hasReasoningActivity,
   mapHttpError,
   readErrorSnippet,
   readSseCompletion
@@ -21,12 +26,23 @@ const ABORT_REASON = Object.freeze({
 });
 
 export class PisarClientError extends Error {
-  constructor(message, { code = "AI_ERROR", retryable = true } = {}) {
+  constructor(message, { code = "AI_ERROR", retryable = true, failures = [] } = {}) {
     super(message);
     this.name = "PisarClientError";
     this.code = code;
     this.retryable = retryable;
+    this.failures = Array.isArray(failures) ? failures : [];
   }
+}
+
+export function resolveProviderKind(urlInfo) {
+  if (urlInfo?.isOpenRouter) {
+    return "openrouter";
+  }
+  if (urlInfo?.isLocalOrLan) {
+    return "local";
+  }
+  return "cloud";
 }
 
 /**
@@ -208,20 +224,35 @@ export async function callProfileCompletion(
     stallTimer = setTimeout(() => triggerAbort(ABORT_REASON.STREAM_STALL), stallTimeoutMs);
   };
 
-  const requestBody = {
+  const baseRequestBody = {
     model: profile.model.trim(),
     messages,
     temperature,
     stream: true
   };
   if (Number.isInteger(maxTokens) && maxTokens > 0) {
-    requestBody.max_tokens = maxTokens;
+    baseRequestBody.max_tokens = maxTokens;
   }
   if (urlInfo.isOpenRouter && profile.denyDataCollection) {
-    requestBody.provider = { data_collection: "deny" };
+    baseRequestBody.provider = { data_collection: "deny" };
   }
 
   const startedAt = Date.now();
+  const providerKind = resolveProviderKind(urlInfo);
+  const sendCompletionRequest = (includeStreamOptions) => {
+    const body = includeStreamOptions
+      ? { ...baseRequestBody, stream_options: { include_usage: true } }
+      : baseRequestBody;
+    return fetchImpl(`${urlInfo.normalizedUrl}/chat/completions`, {
+      method: "POST",
+      headers: buildRequestHeaders(profile, urlInfo),
+      body: JSON.stringify(body),
+      signal: controller.signal,
+      credentials: "omit",
+      cache: "no-store",
+      redirect: "error"
+    });
+  };
 
   try {
     totalTimer = setTimeout(
@@ -233,23 +264,37 @@ export async function callProfileCompletion(
       connectTimeoutMs
     );
 
-    const response = await fetchImpl(`${urlInfo.normalizedUrl}/chat/completions`, {
-      method: "POST",
-      headers: buildRequestHeaders(profile, urlInfo),
-      body: JSON.stringify(requestBody),
-      signal: controller.signal,
-      credentials: "omit",
-      cache: "no-store",
-      redirect: "error"
-    });
+    // OpenRouter vrací usage i cost automaticky; u ostatních OpenAI-kompatibilních serverů žádáme include_usage
+    const requestedStreamOptions = !urlInfo.isOpenRouter;
+    let response = await sendCompletionRequest(requestedStreamOptions);
 
     clearTimeout(connectTimer);
 
     if (!response.ok) {
       const snippet = await readErrorSnippet(response);
-      throw new PisarClientError(mapHttpError(response.status, snippet, urlInfo), {
-        code: `HTTP_${response.status}`
-      });
+      // Bezpečný fallback pro starší/nestandardní proxy servery odmítající stream_options
+      if (
+        requestedStreamOptions &&
+        (response.status === 400 || response.status === 422) &&
+        /stream_options|include_usage/i.test(snippet)
+      ) {
+        connectTimer = setTimeout(
+          () => triggerAbort(ABORT_REASON.CONNECT_TIMEOUT),
+          connectTimeoutMs
+        );
+        response = await sendCompletionRequest(false);
+        clearTimeout(connectTimer);
+        if (!response.ok) {
+          const retrySnippet = await readErrorSnippet(response);
+          throw new PisarClientError(mapHttpError(response.status, retrySnippet, urlInfo), {
+            code: `HTTP_${response.status}`
+          });
+        }
+      } else {
+        throw new PisarClientError(mapHttpError(response.status, snippet, urlInfo), {
+          code: `HTTP_${response.status}`
+        });
+      }
     }
 
     firstByteTimer = setTimeout(
@@ -259,6 +304,10 @@ export async function callProfileCompletion(
 
     const contentType = (response.headers?.get("content-type") ?? "").toLowerCase();
     let rawContent = "";
+    let sawReasoning = false;
+    let finishReason = "";
+    let usage = null;
+    let resolvedModel = profile.model.trim();
 
     if (contentType.includes("text/event-stream") && response.body?.getReader) {
       rawContent = await readSseCompletion(response, {
@@ -267,21 +316,44 @@ export async function callProfileCompletion(
           resetStallTimer();
         },
         onChunk: resetStallTimer,
+        onMeta: (meta) => {
+          if (meta?.sawReasoning) sawReasoning = true;
+          if (meta?.finishReason) finishReason = meta.finishReason;
+          if (meta?.usage) usage = meta.usage;
+          if (meta?.model) resolvedModel = meta.model;
+        },
         createStreamError: (msg) => new PisarClientError(msg)
       });
     } else {
       const payload = await response.json();
       clearTimeout(firstByteTimer);
+      sawReasoning = hasReasoningActivity(payload);
+      finishReason = extractFinishReason(payload);
+      usage = extractUsageFromPayload(payload);
+      const jsonModel = extractModelFromPayload(payload);
+      if (jsonModel) {
+        resolvedModel = jsonModel;
+      }
       rawContent = extractTextFromJsonPayload(payload);
     }
 
     if (!rawContent || !rawContent.trim()) {
-      throw new PisarClientError("AI model vrátil prázdnou odpověď.", {
+      const emptyMsg =
+        sawReasoning || finishReason === "length"
+          ? "AI model vyčerpal limit tokenů na interní uvažování (reasoning) a nevrátil žádný výsledný text."
+          : "AI model vrátil prázdnou odpověď.";
+      throw new PisarClientError(emptyMsg, {
         code: "EMPTY_RESPONSE"
       });
     }
 
-    return { rawContent, latencyMs: Date.now() - startedAt };
+    return {
+      rawContent,
+      latencyMs: Date.now() - startedAt,
+      usage,
+      model: resolvedModel,
+      providerKind
+    };
   } catch (err) {
     const mappedAbort = mapAbortError(abortReason, connectTimeoutMs, firstByteTimeoutMs);
     if (mappedAbort) throw mappedAbort;
@@ -310,17 +382,19 @@ export async function executeWithFallback(
   { signal = null, fetchImpl = globalThis.fetch } = {}
 ) {
   const chain = resolveProfileChain(settings, template);
-  const messages = buildMessages(template.instruction, userText);
+  const outputFormat = resolveEffectiveOutputFormat(settings, template);
+  const messages = buildMessages(template.instruction, userText, { outputFormat });
   const failures = [];
 
   for (let index = 0; index < chain.length; index += 1) {
     const profile = chain[index];
     try {
-      const { rawContent, latencyMs } = await callProfileCompletion(profile, messages, {
-        temperature: template.temperature ?? 0.2,
-        externalSignal: signal,
-        fetchImpl
-      });
+      const { rawContent, latencyMs, usage, model, providerKind } =
+        await callProfileCompletion(profile, messages, {
+          temperature: template.temperature ?? 0.2,
+          externalSignal: signal,
+          fetchImpl
+        });
 
       const cleaned = cleanModelOutput(rawContent, userText);
       if (!cleaned) {
@@ -329,8 +403,12 @@ export async function executeWithFallback(
 
       return {
         text: cleaned,
+        outputFormat,
         profileId: profile.id,
         profileName: profile.name,
+        model,
+        providerKind,
+        usage,
         usedFallback: index > 0,
         latencyMs,
         failures
@@ -339,9 +417,12 @@ export async function executeWithFallback(
       if (err instanceof PisarClientError && err.code === ABORT_REASON.USER_CANCELLED) {
         throw err;
       }
+      const urlCheck = validateProfileBaseUrl(profile?.baseUrl);
       failures.push({
         profileId: profile.id,
         profileName: profile.name,
+        model: String(profile?.model ?? "").trim(),
+        providerKind: urlCheck.ok ? resolveProviderKind(urlCheck) : "cloud",
         reason: err instanceof Error ? err.message : "Neznámá chyba"
       });
     }
@@ -350,7 +431,8 @@ export async function executeWithFallback(
   const summary = failures.map((f) => `${f.profileName}: ${f.reason}`).join(" | ");
   throw new PisarClientError(summary || "Všechny AI profily selhaly.", {
     code: "ALL_PROFILES_FAILED",
-    retryable: false
+    retryable: false,
+    failures
   });
 }
 
@@ -372,20 +454,27 @@ export async function testProfileConnection(profile, { fetchImpl = globalThis.fe
   };
 
   try {
-    const { rawContent, latencyMs } = await callProfileCompletion(
-      testProfile,
-      [{ role: "user", content: "Odpověz pouze slovem OK." }],
-      { temperature: 0, maxTokens: 16, fetchImpl }
-    );
+    const { rawContent, latencyMs, usage, model, providerKind } =
+      await callProfileCompletion(
+        testProfile,
+        [{ role: "user", content: "Odpověz pouze slovem OK." }],
+        { temperature: 0, maxTokens: LIMITS.TEST_MAX_TOKENS, fetchImpl }
+      );
     return {
       ok: true,
       latencyMs,
+      usage,
+      model,
+      providerKind,
       reply: cleanModelOutput(rawContent, "").slice(0, 60)
     };
   } catch (err) {
+    const urlCheck = validateProfileBaseUrl(profile?.baseUrl);
     return {
       ok: false,
       latencyMs: Date.now() - startedAt,
+      model: String(profile?.model ?? "").trim(),
+      providerKind: urlCheck.ok ? resolveProviderKind(urlCheck) : "cloud",
       error: err instanceof Error ? err.message : "Test spojení selhal."
     };
   }
@@ -432,16 +521,33 @@ export async function fetchProfileModels(profile, { fetchImpl = globalThis.fetch
         ? payload.models
         : [];
 
-    const models = Array.from(
-      new Set(
-        rawItems
-          .map((item) => (typeof item === "string" ? item : item?.id ?? item?.name ?? ""))
-          .map((id) => String(id).trim())
-          .filter(Boolean)
-      )
-    ).sort((a, b) => a.localeCompare(b));
+    const byId = new Map();
+    for (const item of rawItems) {
+      const id = String(
+        typeof item === "string" ? item : item?.id ?? item?.name ?? ""
+      ).trim();
+      if (!id || byId.has(id)) {
+        continue;
+      }
+      const label =
+        typeof item === "object" && typeof item?.name === "string"
+          ? item.name.trim()
+          : "";
+      byId.set(id, { id, name: label && label !== id ? label : "" });
+    }
 
-    return { ok: true, models };
+    // Standardní modely řadíme abecedně, aliasy s prefixem "~" až na konec seznamu
+    const modelItems = Array.from(byId.values()).sort((a, b) => {
+      const aAlias = a.id.startsWith("~") ? 1 : 0;
+      const bAlias = b.id.startsWith("~") ? 1 : 0;
+      if (aAlias !== bAlias) {
+        return aAlias - bAlias;
+      }
+      return a.id.localeCompare(b.id);
+    });
+    const models = modelItems.map((entry) => entry.id);
+
+    return { ok: true, models, modelItems };
   } catch {
     if (controller.signal.aborted) {
       return {

@@ -103,7 +103,7 @@ describe(
 
     it("všechny prvky s atributem [hidden] mají skutečný vypočtený styl display: none napříč všemi záložkami", async () => {
       const audit = await session.evalJson(`(() => {
-        const tabs = ["profiles", "templates", "privacy", "backup"];
+        const tabs = ["profiles", "templates", "stats", "privacy", "backup"];
         const perTab = {};
         for (const tab of tabs) {
           document.querySelector(\`.tab-btn[data-tab="\${tab}"]\`).click();
@@ -487,7 +487,7 @@ describe(
             const rootColorScheme = getComputedStyle(document.documentElement).colorScheme;
             const bodyBg = getComputedStyle(document.body).backgroundColor;
             const perTab = {};
-            for (const tab of ["profiles", "templates", "privacy", "backup"]) {
+            for (const tab of ["profiles", "templates", "stats", "privacy", "backup"]) {
               document.querySelector(\`.tab-btn[data-tab="\${tab}"]\`).click();
               if (tab === "backup") {
                 document.getElementById("sync-vault-details").open = true;
@@ -560,7 +560,7 @@ describe(
 
         // 1. Ověř viditelnost [hidden] prvků pod reálným chrome-extension://
         const hiddenLeaks = [];
-        for (const tab of ["profiles", "templates", "privacy", "backup"]) {
+        for (const tab of ["profiles", "templates", "stats", "privacy", "backup"]) {
           document.querySelector(\`.tab-btn[data-tab="\${tab}"]\`).click();
           for (const el of document.querySelectorAll("[hidden]")) {
             if (getComputedStyle(el).display !== "none" || Math.round(el.getBoundingClientRect().height) !== 0) {
