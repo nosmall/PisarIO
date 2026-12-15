@@ -132,6 +132,7 @@ describe(
         const s = bag[${JSON.stringify(STORAGE_KEY)}];
         s.profiles[0].baseUrl = "http://127.0.0.1:${aiPort}/v1";
         s.profiles[0].model = "mock-model";
+        s.profiles[0].enabled = true;
         s.templates[0].title = "Psaní – oprava gramatiky, stylistiky a překlepů";
         s.templates[0].shortcut = "Alt+T";
         await chrome.storage.local.set({ [${JSON.stringify(STORAGE_KEY)}]: s });
@@ -239,7 +240,7 @@ describe(
 
       // 4. Zapni agresivní SPA capture listener (ruší výběr a fokus při pointerdown) a klikni na 1. šablonu
       await extSession.evalJson(`window.__hostClearOnPointerDown = true;`);
-      const firstItem = await waitForShadow(extSession, '.pisario-sel-item[data-template-id="fix-grammar-cz"]');
+      const firstItem = await waitForShadow(extSession, '.pisario-sel-item[data-template-id="writing-assistant"]');
       assert.equal(firstItem.found, true);
 
       await dispatchClick(extSession, firstItem.left + firstItem.width / 2, firstItem.top + firstItem.height / 2);
@@ -278,7 +279,7 @@ describe(
       const taTrigger = await waitForShadow(extSession, ".pisario-sel-trigger");
       assert.equal(taTrigger.found, true);
       await dispatchClick(extSession, taTrigger.left + taTrigger.width / 2, taTrigger.top + taTrigger.height / 2);
-      const taItem = await waitForShadow(extSession, '.pisario-sel-item[data-template-id="fix-grammar-cz"]');
+      const taItem = await waitForShadow(extSession, '.pisario-sel-item[data-template-id="writing-assistant"]');
       assert.equal(taItem.found, true);
       await dispatchClick(extSession, taItem.left + taItem.width / 2, taItem.top + taItem.height / 2);
 

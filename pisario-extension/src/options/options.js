@@ -88,7 +88,19 @@ const templatesCtrl = createTemplatesController({
 
 const statsCtrl = createStatsController({
   getState: () => currentSettings,
-  notify
+  notify,
+  onToggleOverlayUsage: async (enabled) => {
+    if (!currentSettings) {
+      return false;
+    }
+    const nextEnabled = Boolean(enabled);
+    return persistAndRender(
+      { ...currentSettings, showUsageInOverlay: nextEnabled },
+      nextEnabled
+        ? "Zobrazení ceny, tokenů a odezvy přímo na stránce zapnuto."
+        : "Zobrazení ceny, tokenů a odezvy přímo na stránce vypnuto."
+    );
+  }
 });
 
 const syncCtrl = createSyncController({
@@ -184,11 +196,13 @@ async function persistAndRender(nextSettings, successMessage) {
       notify(successMessage, "success");
     }
     await syncCtrl.pushAfterLocalSave(currentSettings);
+    return true;
   } catch (err) {
     notify(
       err instanceof Error ? err.message : "Nepodařilo se uložit nastavení.",
       "error"
     );
+    return false;
   } finally {
     localWriteDepth = Math.max(0, localWriteDepth - 1);
   }
@@ -255,7 +269,7 @@ chrome.storage.onChanged.addListener((changes, areaName) => {
 function renderAppVersion() {
   const rawVersion = chrome.runtime?.getManifest?.()?.version;
   const version =
-    typeof rawVersion === "string" && rawVersion.trim() ? rawVersion.trim() : "1.7.3";
+    typeof rawVersion === "string" && rawVersion.trim() ? rawVersion.trim() : "1.12.0";
   const label = `v${version}`;
   if (appVersionBadgeEl) {
     appVersionBadgeEl.textContent = label;

@@ -70,6 +70,7 @@ export function populateSelectOptions(selectEl, items, allLabel, selectedValue) 
 function providerBadgeClass(kind) {
   if (kind === "openrouter") return "badge stats-badge-openrouter";
   if (kind === "local") return "badge stats-badge-local";
+  if (kind === "translator") return "badge stats-badge-translator";
   return "badge stats-badge-cloud";
 }
 

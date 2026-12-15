@@ -12,7 +12,9 @@
   globalThis.__PISARIO_OVERLAY_LOADED__ = true;
 
   const ROOT_ID = "pisario-root";
-  const VIEWPORT_MARGIN = 12;
+  const DEFAULT_VIEWPORT_MARGIN = 12;
+  const getInteractions = () => globalThis.PisarOverlayInteractions || null;
+  const getViewportMargin = () => getInteractions()?.VIEWPORT_MARGIN ?? DEFAULT_VIEWPORT_MARGIN;
   const clamp = (val, min, max) => Math.max(min, Math.min(max, val));
 
   function createEl(tag, className = "", text = null, attrs = null) {
@@ -64,100 +66,61 @@
     }
   }
 
-  function appendProfileBadges(container, profileName, usedFallback) {
+  function createUsageBadge(usageSummary) {
+    const label = typeof usageSummary?.label === "string" ? usageSummary.label.trim() : "";
+    if (!label) return null;
+    const badge = createEl("span", "pisario-badge pisario-badge-usage", label, {
+      "data-pisario-usage": "true"
+    });
+    badge.title = String(usageSummary.tooltip || label);
+    return badge;
+  }
+
+  function appendProfileBadges(container, profileName, usedFallback, usageSummary = null) {
     container.replaceChildren();
     const label = profileName || "AI profil";
     const mainBadge = createEl("span", "pisario-badge", label);
-    mainBadge.title = `Použitý AI profil: ${label}`;
+    mainBadge.title = `Použitý zdroj: ${label}`;
     container.appendChild(mainBadge);
     if (usedFallback) {
       const fb = createEl("span", "pisario-badge pisario-badge-fallback", "Záložní");
-      fb.title = "Použit záložní AI profil";
+      fb.title = "Použit záložní zdroj";
       container.appendChild(fb);
+    }
+    const usageBadge = createUsageBadge(usageSummary);
+    if (usageBadge) container.appendChild(usageBadge);
+  }
+
+  function sanitizeGoogleTranslateUrl(rawUrl) {
+    if (typeof rawUrl !== "string") return "";
+    const trimmed = rawUrl.trim();
+    if (!trimmed.startsWith("https://translate.google.com/")) return "";
+    try {
+      const parsed = new URL(trimmed);
+      return parsed.protocol === "https:" &&
+        parsed.hostname === "translate.google.com" &&
+        !parsed.username &&
+        !parsed.password
+        ? parsed.href
+        : "";
+    } catch {
+      return "";
     }
   }
 
-  function bindOverlayDismiss(targetEl, { isPinned = () => false, onHide, onResize } = {}) {
-    const onKeyDown = (evt) => {
-      if (evt.key !== "Escape") return;
-      evt.preventDefault();
-      evt.stopPropagation();
-      onHide();
-    };
-    const onOutsidePointerDown = (evt) => {
-      if (isPinned()) return;
-      const path = typeof evt.composedPath === "function" ? evt.composedPath() : [];
-      if (!path.includes(targetEl)) onHide();
-    };
-    document.addEventListener("keydown", onKeyDown, true);
-    document.addEventListener("pointerdown", onOutsidePointerDown, true);
-    if (onResize) window.addEventListener("resize", onResize);
-    return () => {
-      document.removeEventListener("keydown", onKeyDown, true);
-      document.removeEventListener("pointerdown", onOutsidePointerDown, true);
-      if (onResize) window.removeEventListener("resize", onResize);
-    };
+  function bindOverlayDismissSafe(targetEl, opts) {
+    const fn = getInteractions()?.bindOverlayDismiss;
+    return typeof fn === "function" ? fn(targetEl, opts) : () => {};
   }
 
-  function bindHeaderDrag(header, card, { onDragged, clampPosition }) {
-    let dragState = null;
+  function bindHeaderDragSafe(header, card, opts) {
+    const fn = getInteractions()?.bindHeaderDrag;
+    return typeof fn === "function" ? fn(header, card, opts) : () => {};
+  }
 
-    const onDragMove = (evt) => {
-      if (!dragState) return;
-      if (dragState.pointerId !== null && evt.pointerId !== dragState.pointerId) return;
-      const dx = evt.clientX - dragState.startX;
-      const dy = evt.clientY - dragState.startY;
-      if (dx !== 0 || dy !== 0) onDragged();
-      clampPosition(dragState.originLeft + dx, dragState.originTop + dy);
-    };
-
-    const stopDragging = () => {
-      if (!dragState) return;
-      const activePointerId = dragState.pointerId;
-      dragState = null;
-      delete header.dataset.dragging;
-      delete card.dataset.dragging;
-      window.removeEventListener("pointermove", onDragMove, true);
-      window.removeEventListener("pointerup", stopDragging, true);
-      window.removeEventListener("pointercancel", stopDragging, true);
-      if (activePointerId !== null && typeof header.releasePointerCapture === "function") {
-        try {
-          if (header.hasPointerCapture?.(activePointerId)) {
-            header.releasePointerCapture(activePointerId);
-          }
-        } catch {
-          // Syntetické nebo již uvolněné zachycení ukazatele
-        }
-      }
-    };
-
-    header.addEventListener("pointerdown", (evt) => {
-      if (evt.pointerType === "mouse" && evt.button !== 0) return;
-      if (evt.target instanceof Element && evt.target.closest("select, option, button")) return;
-      evt.preventDefault();
-      const rect = card.getBoundingClientRect();
-      dragState = {
-        pointerId: typeof evt.pointerId === "number" ? evt.pointerId : null,
-        startX: evt.clientX,
-        startY: evt.clientY,
-        originLeft: rect.left,
-        originTop: rect.top
-      };
-      header.dataset.dragging = "true";
-      card.dataset.dragging = "true";
-      if (dragState.pointerId !== null && typeof header.setPointerCapture === "function") {
-        try {
-          header.setPointerCapture(dragState.pointerId);
-        } catch {
-          // Syntetická událost bez aktivního pointeru
-        }
-      }
-      window.addEventListener("pointermove", onDragMove, true);
-      window.addEventListener("pointerup", stopDragging, true);
-      window.addEventListener("pointercancel", stopDragging, true);
-    });
-
-    return stopDragging;
+  function bindPopoverResizeSafe(handle, card, opts) {
+    const fn = getInteractions()?.bindPopoverResize;
+    return typeof fn === "function" ? fn(handle, card, opts) : () => {};
   }
 
   class PisarOverlay {
@@ -210,49 +173,69 @@
     }
 
     positionElement(el, anchorRect, { preferAbove = false } = {}) {
+      const margin = getViewportMargin();
       const vw = window.innerWidth;
       const vh = window.innerHeight;
       const rect = el.getBoundingClientRect();
 
       if (!anchorRect || (anchorRect.width === 0 && anchorRect.height === 0)) {
-        el.style.left = `${Math.max(VIEWPORT_MARGIN, vw - rect.width - 20)}px`;
-        el.style.top = `${Math.max(VIEWPORT_MARGIN, vh - rect.height - 20)}px`;
+        el.style.left = `${Math.max(margin, vw - rect.width - 20)}px`;
+        el.style.top = `${Math.max(margin, vh - rect.height - 20)}px`;
         return;
       }
 
       const left = clamp(
         anchorRect.left,
-        VIEWPORT_MARGIN,
-        Math.max(VIEWPORT_MARGIN, vw - rect.width - VIEWPORT_MARGIN)
+        margin,
+        Math.max(margin, vw - rect.width - margin)
       );
-      const spaceBelow = vh - anchorRect.bottom - VIEWPORT_MARGIN;
-      const spaceAbove = anchorRect.top - VIEWPORT_MARGIN;
+      const spaceBelow = vh - anchorRect.bottom - margin;
+      const spaceAbove = anchorRect.top - margin;
 
       let top;
       if (preferAbove && spaceAbove >= rect.height + 8) top = anchorRect.top - rect.height - 8;
       else if (spaceBelow >= rect.height + 8) top = anchorRect.bottom + 8;
       else if (spaceAbove >= rect.height + 8) top = anchorRect.top - rect.height - 8;
-      else top = clamp(anchorRect.bottom + 8, VIEWPORT_MARGIN, Math.max(VIEWPORT_MARGIN, vh - rect.height - VIEWPORT_MARGIN));
+      else top = clamp(anchorRect.bottom + 8, margin, Math.max(margin, vh - rect.height - margin));
 
       el.style.left = `${Math.round(left)}px`;
       el.style.top = `${Math.round(top)}px`;
     }
 
     clampToViewport(el, left, top, headerEl = null) {
+      const margin = getViewportMargin();
       const vw = window.innerWidth;
       const vh = window.innerHeight;
       const rect = el.getBoundingClientRect();
       const headerHeight = headerEl ? headerEl.getBoundingClientRect().height || 38 : 38;
-      const maxLeft = Math.max(VIEWPORT_MARGIN, vw - rect.width - VIEWPORT_MARGIN);
+      const maxLeft = Math.max(margin, vw - rect.width - margin);
       const maxTop = Math.max(
-        VIEWPORT_MARGIN,
-        rect.height + 2 * VIEWPORT_MARGIN <= vh ? vh - rect.height - VIEWPORT_MARGIN : vh - headerHeight - VIEWPORT_MARGIN
+        margin,
+        rect.height + 2 * margin <= vh ? vh - rect.height - margin : vh - headerHeight - margin
       );
-      el.style.left = `${Math.round(clamp(left, VIEWPORT_MARGIN, maxLeft))}px`;
-      el.style.top = `${Math.round(clamp(top, VIEWPORT_MARGIN, maxTop))}px`;
+      el.style.left = `${Math.round(clamp(left, margin, maxLeft))}px`;
+      el.style.top = `${Math.round(clamp(top, margin, maxTop))}px`;
     }
 
     keepInViewport(el, headerEl = null) {
+      if (el.dataset.resized === "true") {
+        const clampSize = getInteractions()?.clampCustomSizeToViewport;
+        if (typeof clampSize === "function") {
+          const currentRect = el.getBoundingClientRect();
+          const inlineWidth = Number.parseFloat(el.style.width);
+          const inlineHeight = Number.parseFloat(el.style.height);
+          const next = clampSize({
+            width: Number.isFinite(inlineWidth) ? inlineWidth : currentRect.width,
+            height: Number.isFinite(inlineHeight) ? inlineHeight : currentRect.height,
+            viewportWidth: window.innerWidth,
+            viewportHeight: window.innerHeight
+          });
+          el.style.width = `${next.width}px`;
+          el.style.height = `${next.height}px`;
+          if (next.isNarrow) el.dataset.narrow = "true";
+          else delete el.dataset.narrow;
+        }
+      }
       const rect = el.getBoundingClientRect();
       const left = Number.parseFloat(el.style.left);
       const top = Number.parseFloat(el.style.top);
@@ -260,7 +243,7 @@
     }
 
     bindDrag(header, card, { onDragged = () => {} } = {}) {
-      return bindHeaderDrag(header, card, {
+      return bindHeaderDragSafe(header, card, {
         onDragged,
         clampPosition: (left, top) => this.clampToViewport(card, left, top, header)
       });
@@ -332,8 +315,9 @@
       const {
         anchorRect = null, templateId = "", templateTitle = "Výsledek",
         availableTemplates = [], profileName = "", usedFallback = false,
-        resultText = "", outputFormat = "plain", onCopy = null, onReplaceInline = null,
-        onSwitchTemplate = null, onClose = null
+        usageSummary = null,
+        googleTranslateUrl = "", resultText = "", outputFormat = "plain",
+        onCopy = null, onReplaceInline = null, onSwitchTemplate = null, onClose = null
       } = options;
 
       this.hideSelectionPill();
@@ -395,7 +379,7 @@
       renderPopoverBody(body, resultText, outputFormat);
       const footer = createEl("div", "pisario-popover-footer");
       const footerMeta = createEl("div", "pisario-footer-meta");
-      appendProfileBadges(footerMeta, profileName, usedFallback);
+      appendProfileBadges(footerMeta, profileName, usedFallback, usageSummary);
 
       const footerActions = createEl("div", "pisario-footer-actions");
       const state = {
@@ -403,22 +387,50 @@
         outputFormat: outputFormat || "plain",
         templateId,
         profileName,
-        usedFallback: Boolean(usedFallback)
+        usedFallback: Boolean(usedFallback),
+        usageSummary: usageSummary || null,
+        googleTranslateUrl: ""
       };
 
       let replaceBtn = null;
       if (typeof onReplaceInline === "function") {
-        replaceBtn = createBtn("pisario-btn-secondary", "Nahradit na stránce", () => {
-          if (!state.text) return;
-          onReplaceInline(state.text, {
-            templateId: state.templateId,
-            profileName: state.profileName,
-            usedFallback: state.usedFallback,
-            outputFormat: state.outputFormat
-          });
-        });
+        replaceBtn = createBtn(
+          "pisario-btn-secondary",
+          "Nahradit",
+          () => {
+            if (!state.text) return;
+            onReplaceInline(state.text, {
+              templateId: state.templateId,
+              profileName: state.profileName,
+              usedFallback: state.usedFallback,
+              usageSummary: state.usageSummary,
+              outputFormat: state.outputFormat,
+              googleTranslateUrl: state.googleTranslateUrl
+            });
+          },
+          { title: "Nahradit vybraný text přímo na stránce" }
+        );
         footerActions.appendChild(replaceBtn);
       }
+
+      const googleLinkBtn = createEl("a", "pisario-link-btn", "Google ↗", {
+        target: "_blank",
+        rel: "noopener noreferrer",
+        title: "Otevřít překlad na webu Google Překladač"
+      });
+      const syncGoogleLink = (rawUrl) => {
+        const safeUrl = sanitizeGoogleTranslateUrl(rawUrl);
+        if (safeUrl) {
+          googleLinkBtn.href = safeUrl;
+          googleLinkBtn.hidden = false;
+        } else {
+          googleLinkBtn.removeAttribute("href");
+          googleLinkBtn.hidden = true;
+        }
+        return safeUrl;
+      };
+      state.googleTranslateUrl = syncGoogleLink(googleTranslateUrl);
+      footerActions.appendChild(googleLinkBtn);
 
       const { btn: copyBtn, clearTimer: clearCopyTimer } = createCopyBtn(
         "pisario-btn-primary",
@@ -433,10 +445,25 @@
       footerActions.appendChild(copyBtn);
       footer.append(footerMeta, footerActions);
 
+      const resizeHandle = createEl("div", "pisario-resize-handle", null, {
+        role: "separator",
+        tabindex: "0",
+        "aria-orientation": "horizontal",
+        "aria-label": "Změnit velikost čtecí bubliny (dvojklikem obnovit výchozí)"
+      });
+      resizeHandle.title = "Tažením změň velikost (dvojklik obnoví výchozí)";
+
       let userDragged = false;
-      const stopDragging = bindHeaderDrag(header, card, {
-        onDragged: () => { userDragged = true; },
-        clampPosition: (left, top) => this.clampToViewport(card, left, top, header)
+      let userResized = false;
+      const stopDragging = this.bindDrag(header, card, {
+        onDragged: () => { userDragged = true; }
+      });
+      const stopResizing = bindPopoverResizeSafe(resizeHandle, card, {
+        onResized: () => { userResized = true; },
+        onReset: () => {
+          userResized = false;
+          this.keepInViewport(card, header);
+        }
       });
 
       if (templateControl instanceof HTMLSelectElement && typeof onSwitchTemplate === "function") {
@@ -446,6 +473,7 @@
           body.textContent = "PísařIO zpracovává novou šablonu…";
           copyBtn.disabled = true;
           if (replaceBtn) replaceBtn.disabled = true;
+          googleLinkBtn.hidden = true;
 
           const updated = await onSwitchTemplate(templateControl.value);
           if (this.slots.popover?.el !== card) return;
@@ -457,26 +485,29 @@
             state.templateId = updated.templateId || templateControl.value;
             state.profileName = updated.profileName || "";
             state.usedFallback = Boolean(updated.usedFallback);
+            state.usageSummary = updated.usageSummary || null;
+            state.googleTranslateUrl = syncGoogleLink(updated.googleTranslateUrl || "");
             renderPopoverBody(body, state.text, state.outputFormat);
-            appendProfileBadges(footerMeta, state.profileName, state.usedFallback);
+            appendProfileBadges(footerMeta, state.profileName, state.usedFallback, state.usageSummary);
             copyBtn.disabled = false;
             if (replaceBtn) replaceBtn.disabled = false;
-            if (userDragged) this.keepInViewport(card, header);
+            if (userDragged || userResized) this.keepInViewport(card, header);
             else this.positionElement(card, anchorRect);
           } else if (!updated?.cancelled) {
             body.dataset.rich = "false";
             body.textContent = updated?.error || "Nepodařilo se zpracovat zvolenou šablonu.";
             copyBtn.disabled = !state.text;
             if (replaceBtn) replaceBtn.disabled = !state.text;
+            syncGoogleLink(state.googleTranslateUrl);
           }
         });
       }
 
-      card.append(header, body, footer);
+      card.append(header, body, footer, resizeHandle);
       shadow.appendChild(card);
       this.positionElement(card, anchorRect);
 
-      const unbindDismiss = bindOverlayDismiss(card, {
+      const unbindDismiss = bindOverlayDismissSafe(card, {
         isPinned: () => pinned,
         onHide: () => this.hideReadingPopover(),
         onResize: () => this.keepInViewport(card, header)
@@ -486,6 +517,7 @@
         el: card,
         cleanup: () => {
           stopDragging();
+          stopResizing();
           clearCopyTimer();
           unbindDismiss();
           if (typeof onClose === "function") onClose();
@@ -497,7 +529,7 @@
 
     showInlineActionsToolbar(options = {}) {
       const {
-        anchorRect = null, profileName = "", usedFallback = false,
+        anchorRect = null, profileName = "", usedFallback = false, usageSummary = null,
         onRestore = null, onCopy = null, onOpenPopover = null, onClose = null
       } = options;
 
@@ -539,6 +571,9 @@
         toolbar.appendChild(createEl("span", badgeCls, usedFallback ? `${profileName || "AI"} · Záložní` : profileName));
       }
 
+      const usageBadge = createUsageBadge(usageSummary);
+      if (usageBadge) toolbar.appendChild(usageBadge);
+
       toolbar.appendChild(
         createBtn("pisario-icon-btn", "×", (evt) => {
           evt.stopPropagation();
@@ -549,7 +584,7 @@
       shadow.appendChild(toolbar);
       this.positionElement(toolbar, anchorRect, { preferAbove: true });
 
-      const unbindDismiss = bindOverlayDismiss(toolbar, {
+      const unbindDismiss = bindOverlayDismissSafe(toolbar, {
         onHide: () => this.hideInlineActionsToolbar(),
         onResize: () => this.keepInViewport(toolbar)
       });

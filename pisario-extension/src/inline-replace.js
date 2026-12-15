@@ -365,6 +365,7 @@
       anchorRect: entry.span.getBoundingClientRect(),
       profileName: entry.profileName,
       usedFallback: entry.usedFallback,
+      usageSummary: entry.usageSummary,
       onRestore: () => restoreInlineReplacement(entry.id),
       onCopy: async () => {
         if (entry.onCopy) return entry.onCopy(entry.resultText, entry.outputFormat);
@@ -382,6 +383,7 @@
               anchorRect: entry.span.getBoundingClientRect(),
               profileName: entry.profileName,
               usedFallback: entry.usedFallback,
+              usageSummary: entry.usageSummary,
               outputFormat: entry.outputFormat,
               updateText: (nextText, meta = {}) => {
                 if (!entry.span.isConnected) return false;
@@ -391,6 +393,7 @@
                 renderReplacementContent(entry.span, value, entry.outputFormat);
                 if (meta.profileName) entry.profileName = meta.profileName;
                 if (typeof meta.usedFallback === "boolean") entry.usedFallback = meta.usedFallback;
+                if (meta && "usageSummary" in meta) entry.usageSummary = meta.usageSummary || null;
                 return true;
               }
             });
@@ -529,6 +532,7 @@
       outputFormat,
       profileName: opts.profileName || "",
       usedFallback: Boolean(opts.usedFallback),
+      usageSummary: opts.usageSummary || null,
       overlay: opts.overlay || null,
       onCopy: typeof opts.onCopy === "function" ? opts.onCopy : null,
       onOpenPopover: typeof opts.onOpenPopover === "function" ? opts.onOpenPopover : null,

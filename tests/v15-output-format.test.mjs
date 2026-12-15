@@ -117,17 +117,18 @@ describe("v1.5 defaults.js & storage.js – OUTPUT_FORMATS, format-structured a 
 
     const structured = DEFAULT_TEMPLATES.find((t) => t.id === "format-structured");
     assert.ok(structured, "Chybí nová výchozí šablona format-structured");
-    assert.equal(DEFAULT_TEMPLATES[DEFAULT_TEMPLATES.length - 1].id, "format-structured");
     assert.equal(structured.title, "Zpřehlednit a naformátovat");
     assert.equal(structured.outputFormat, "rich");
+    assert.equal(structured.enabled, false);
     assert.equal(structured.readonlyMode, READONLY_MODES.INHERIT);
     assert.equal(structured.shortcut, "");
     assert.equal(structured.temperature, 0.2);
     assert.match(structured.instruction, /nadpis|seznam|tučn|inline kód/i);
 
+    const richTemplateIds = new Set(["writing-assistant", "format-structured"]);
     for (const tpl of DEFAULT_TEMPLATES) {
-      if (tpl.id === "format-structured") {
-        assert.equal(tpl.outputFormat, "rich");
+      if (richTemplateIds.has(tpl.id)) {
+        assert.equal(tpl.outputFormat, "rich", `Šablona ${tpl.id} má mít výchozí rich`);
       } else {
         assert.equal(tpl.outputFormat, "inherit", `Šablona ${tpl.id} má mít výchozí inherit`);
       }
@@ -262,6 +263,8 @@ describe("v1.5 prompt-guard.js & ai-client.js – instrukce pro plain / rich / m
   it("executeWithFallback předá efektivní outputFormat do modelu a vrátí ho ve výsledku", async () => {
     const settings = cloneDefaultSettings();
     settings.outputFormat = "markdown";
+    const ollama = settings.profiles.find((p) => p.id === "local-ollama");
+    ollama.enabled = true;
     const capturedPrompts = [];
 
     const fetchImpl = async (_url, init) => {
@@ -273,7 +276,7 @@ describe("v1.5 prompt-guard.js & ai-client.js – instrukce pro plain / rich / m
       );
     };
 
-    const inheritTpl = settings.templates.find((t) => t.id === "fix-grammar-cz");
+    const inheritTpl = settings.templates.find((t) => t.id === "shorten-clear");
     const resInherit = await executeWithFallback(settings, inheritTpl, "Vstup", { fetchImpl });
     assert.equal(resInherit.outputFormat, "markdown");
     assert.match(capturedPrompts[0], /standardní Markdown/i);

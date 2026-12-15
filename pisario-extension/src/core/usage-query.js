@@ -2,7 +2,7 @@
  * Dotazovací, filtrační a seskupovací vrstva (Pure Core) pro AI statistiky PísařIO.
  */
 
-const VALID_PROVIDER_KINDS = new Set(["openrouter", "local", "cloud"]);
+const VALID_PROVIDER_KINDS = new Set(["openrouter", "local", "cloud", "translator"]);
 const VALID_RANGES = new Set(["today", "7d", "30d", "90d", "all"]);
 const VALID_GROUP_BY = new Set(["model", "profile", "template", "date"]);
 const VALID_SORT_BY = new Set(["cost", "tokens", "requests", "latency", "date"]);

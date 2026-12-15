@@ -12,6 +12,7 @@ import {
   exportUsageStatsCsv,
   formatDisplayCost,
   formatLatencyMs,
+  formatOverlayUsageSummary,
   formatTokenCount,
   formatUsdCost,
   getProviderKindLabel
@@ -22,12 +23,13 @@ export {
   exportUsageStatsCsv,
   formatDisplayCost,
   formatLatencyMs,
+  formatOverlayUsageSummary,
   formatTokenCount,
   formatUsdCost,
   getProviderKindLabel
 };
 
-const VALID_PROVIDER_KINDS = new Set(["openrouter", "local", "cloud"]);
+const VALID_PROVIDER_KINDS = new Set(["openrouter", "local", "cloud", "translator"]);
 
 function cleanString(value, maxLen = 120, fallback = "") {
   const text = String(value ?? "").trim();
@@ -265,7 +267,10 @@ export function appendUsageEvents(stats, events, { now = new Date() } = {}) {
       rawUsage.costUsd >= 0
     ) {
       costUsd = roundUsd(rawUsage.costUsd);
-    } else if (status === "ok" && providerKind === "local") {
+    } else if (
+      status === "ok" &&
+      (providerKind === "local" || providerKind === "translator")
+    ) {
       costUsd = 0;
     }
 

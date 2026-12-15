@@ -10,11 +10,14 @@ import path from "node:path";
 
 const CONTENT_SCRIPT_FILES = [
   "src/ui-overlay-styles.js",
+  "src/selection-pill-styles.js",
   "src/rich-format.js",
+  "src/ui-overlay-interactions.js",
   "src/ui-overlay.js",
   "src/dom-helpers.js",
   "src/inline-replace.js",
   "src/shortcut-listener.js",
+  "src/chrome-local-translator.js",
   "src/content.js",
   "src/selection-pill.js"
 ];

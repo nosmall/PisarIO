@@ -124,13 +124,16 @@ describe(
       await extSession.setViewportAndTheme({ width: 1280, height: 900, colorScheme: "light" });
 
       const wizardFlow = await extSession.evalJson(`(async () => {
-        document.querySelector('.wizard-step-item[data-step="4"] .wizard-step-btn').click();
+        document.querySelector('.wizard-step-item[data-step="3"] .wizard-step-btn').click();
         await new Promise((r) => setTimeout(r, 40));
         document.getElementById("wizard-btn-preset-altcc").click();
         const inputVal = document.getElementById("wizard-shortcut-input").value;
         document.getElementById("wizard-btn-next").click();
         await new Promise((r) => setTimeout(r, 120));
-        const step5Summary = document.querySelector(".wizard-summary-grid")?.textContent || "";
+        const step4Summary = document.querySelector(".wizard-summary-grid")?.textContent || "";
+        document.getElementById("wizard-btn-next").click();
+        await new Promise((r) => setTimeout(r, 80));
+        const hasStep5Sync = Boolean(document.getElementById("wizard-sync-toggle") && document.getElementById("wizard-export-pass"));
         document.getElementById("wizard-btn-finish").click();
         await new Promise((r) => setTimeout(r, 120));
 
@@ -162,7 +165,8 @@ describe(
 
         return {
           inputVal,
-          step5Summary,
+          step4Summary,
+          hasStep5Sync,
           closedHidden,
           closedDisplay,
           searchAfterClose,
@@ -176,7 +180,8 @@ describe(
       })()`);
 
       assert.equal(wizardFlow.inputVal, "Alt+C+C");
-      assert.match(wizardFlow.step5Summary, /Alt\+C\+C/);
+      assert.match(wizardFlow.step4Summary, /Alt\+C\+C/);
+      assert.equal(wizardFlow.hasStep5Sync, true);
       assert.equal(wizardFlow.closedHidden, true);
       assert.equal(wizardFlow.closedDisplay, "none");
       assert.equal(wizardFlow.searchAfterClose, "");
@@ -315,7 +320,7 @@ describe(
           headerHeight: Math.round(headerRect.height),
           hasLegacyMetaRow: Boolean(shadow?.querySelector(".pisario-meta")),
           footerBadges: [...footerMeta.querySelectorAll(".pisario-badge")].map((b) => b.textContent),
-          hasReplaceInlineBtn: Boolean(replaceBtn && replaceBtn.textContent.includes("Nahradit na stránce")),
+          hasReplaceInlineBtn: Boolean(replaceBtn && replaceBtn.textContent.trim() === "Nahradit" && replaceBtn.title.includes("Nahradit")),
           pinAriaPressed: pinBtn?.getAttribute("aria-pressed"),
           startLeft: Math.round(cardRect.left),
           startTop: Math.round(cardRect.top),

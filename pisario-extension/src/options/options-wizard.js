@@ -1,8 +1,9 @@
 /**
- * 5-krokový Průvodce nastavením (Onboarding Wizard) pro PísařIO v1.2.
+ * 5-krokový Průvodce nastavením (Onboarding Wizard) pro PísařIO.
  * Čistý DOM bez externích závislostí – kdykoliv znovu spustitelný z hlavičky bez ničení dat.
  */
-import { DEFAULT_TEMPLATES, LIMITS, PROFILE_PRESETS, READONLY_MODES, SELECTION_PILL_MODES } from "../core/defaults.js";
+import { DEFAULT_PROFILE_IDS, DEFAULT_TEMPLATES, LIMITS, PROFILE_PRESETS, READONLY_MODES, SELECTION_PILL_MODES, TEMPLATE_KINDS, TRANSLATE_ENGINES } from "../core/defaults.js";
+import { bindRecommendedTemplateProfiles, propagateOpenRouterCredentials } from "../core/config-schema.js";
 import { isOpenRouterUrl, validateProfileBaseUrl } from "../core/domain-utils.js";
 import { validatePassphrase } from "../core/backup-crypto.js";
 import { addMissingDefaultTemplates, exportEncryptedBackupJson, importConfigWithReport, inspectImportJson, markOnboardingCompleted } from "../storage.js";
@@ -13,9 +14,9 @@ import { createModelPicker } from "./model-picker.js";
 const STEPS = Object.freeze([
   { id: 1, short: "Start", title: "Krok 1 z 5 • Vítej v PísařIO" },
   { id: 2, short: "AI modely", title: "Krok 2 z 5 • AI připojení & Fallback" },
-  { id: 3, short: "Sync & Záloha", title: "Krok 3 z 5 • Záloha a synchronizace" },
-  { id: 4, short: "Šablony", title: "Krok 4 z 5 • Šablony, zkratky a čtení" },
-  { id: 5, short: "Vyzkoušet", title: "Krok 5 z 5 • Hotovo & Živé pískoviště" }
+  { id: 3, short: "Šablony", title: "Krok 3 z 5 • Šablony, zkratky a čtení" },
+  { id: 4, short: "Vyzkoušet", title: "Krok 4 z 5 • Souhrn & Živé pískoviště" },
+  { id: 5, short: "Sync & Záloha", title: "Krok 5 z 5 • Hotovo – Sync & Záloha" }
 ]);
 
 const SAMPLES = Object.freeze({
@@ -146,7 +147,7 @@ export function createWizardController({ getState, onSave, onSettingsReplaced, n
   let stepNextValidator = null;
   let aiDraft = null;
   let step4Draft = null;
-  let sandboxDraft = { templateId: "", text: SAMPLES.cs, result: null };
+  let sandboxDraft = { templateId: "", text: SAMPLES.cs, result: null, userPicked: false };
 
   const stopRecorder = () => {
     activeRecorder?.stop({ restoreHint: true });
@@ -156,41 +157,39 @@ export function createWizardController({ getState, onSave, onSettingsReplaced, n
   };
 
   async function refreshSync() {
-    try {
-      syncOverview = await getSyncOverview();
-    } catch {
-      syncOverview = null;
-    }
+    try { syncOverview = await getSyncOverview(); } catch { syncOverview = null; }
+  }
+
+  function findTargetProfiles(s) {
+    const map = new Map(s.profiles.map((p) => [p.id, p]));
+    const all = s.fallbackChain.map((id) => map.get(id)).filter(Boolean);
+    const list = all.length ? all : s.profiles;
+    const openrouter = s.profiles.find((p) => p.id === DEFAULT_PROFILE_IDS.OPENROUTER_SMART) || list.find((p) => isOpenRouterUrl(p.baseUrl)) || null;
+    const local = s.profiles.find((p) => p.id === DEFAULT_PROFILE_IDS.LOCAL_OLLAMA) || list.find((p) => !isOpenRouterUrl(p.baseUrl)) || null;
+    return { openrouter, local, active: list.find((p) => p.enabled) || list[0] || openrouter || local };
   }
 
   function initAiDraft() {
-    const s = getState();
-    const map = new Map(s.profiles.map((p) => [p.id, p]));
-    const ordered = s.fallbackChain.map((id) => map.get(id)).filter(Boolean);
-    const primary = ordered[0] ?? s.profiles[0] ?? { ...PROFILE_PRESETS.ollama, id: "local-ollama", apiKey: "", enabled: true };
-    const backup = ordered.find((p) => p.id !== primary.id && isOpenRouterUrl(p.baseUrl)) || s.profiles.find((p) => p.id !== primary.id && p.id === "cloud-openrouter") || null;
-    const preset = detectPreset(primary);
+    const { openrouter, local, active } = findTargetProfiles(getState());
+    const preset = detectPreset(active || openrouter || local);
+    const primary = preset === "openrouter" ? openrouter || active : local || active;
+    const cfg = PROFILE_PRESETS[preset];
     aiDraft = {
       preset,
-      primaryId: primary.id,
-      primaryName: primary.name || PROFILE_PRESETS[preset].name,
-      primaryUrl: primary.baseUrl || PROFILE_PRESETS[preset].baseUrl,
-      primaryModel: primary.model || PROFILE_PRESETS[preset].model,
-      primaryKey: primary.apiKey || "",
-      backupId: backup?.id || "cloud-openrouter",
-      backupModel: backup?.model || PROFILE_PRESETS.openrouter.model,
-      backupKey: backup?.apiKey || ""
+      primaryId: primary?.id || (preset === "openrouter" ? DEFAULT_PROFILE_IDS.OPENROUTER_SMART : DEFAULT_PROFILE_IDS.LOCAL_OLLAMA),
+      primaryName: primary?.name || cfg.name,
+      primaryUrl: primary?.baseUrl || cfg.baseUrl,
+      primaryModel: primary?.model || cfg.model,
+      primaryKey: primary?.apiKey || "",
+      backupId: openrouter?.id || DEFAULT_PROFILE_IDS.OPENROUTER_SMART,
+      backupModel: openrouter?.model || PROFILE_PRESETS.openrouter.model,
+      backupKey: openrouter?.apiKey || ""
     };
   }
 
   function initStep4Draft() {
     const s = getState();
-    const targetId =
-      s.templates.find((t) => t.id === "translate-smart-cz-en")?.id ||
-      s.templates.find((t) => t.id === "translate-to-cz")?.id ||
-      s.templates.find((t) => t.id !== s.defaultTemplateId)?.id ||
-      s.templates[0]?.id ||
-      "";
+    const targetId = s.templates.find((t) => t.id === "translate-smart-cz-en")?.id || s.templates.find((t) => t.id === "quick-translate-cz-en")?.id || s.templates.find((t) => t.id !== s.defaultTemplateId)?.id || s.templates[0]?.id || "";
     step4Draft = {
       defaultTemplateId: s.defaultTemplateId,
       shortcutTemplateId: targetId,
@@ -209,11 +208,7 @@ export function createWizardController({ getState, onSave, onSettingsReplaced, n
     rootEl.hidden = true;
     rootEl.replaceChildren();
     stripWizardParam();
-    try {
-      await markOnboardingCompleted();
-    } catch {
-      // Neohrozí zavření
-    }
+    try { await markOnboardingCompleted(); } catch { /* Neohrozí zavření */ }
     if (completed) notify("Průvodce nastavením dokončen – PísařIO je připraveno k použití.", "success");
   }
 
@@ -229,14 +224,8 @@ export function createWizardController({ getState, onSave, onSettingsReplaced, n
     stepNextValidator = null;
     step = Math.max(1, Math.min(5, nextStep));
     if (step === 2) initAiDraft();
-    if (step === 1 || step === 3 || step === 5) await refreshSync();
-    if (step === 4) initStep4Draft();
-    if (step === 5) {
-      const s = getState();
-      if (!sandboxDraft.templateId || !s.templates.some((t) => t.id === sandboxDraft.templateId)) {
-        sandboxDraft.templateId = s.templates.find((t) => t.id === "translate-smart-cz-en")?.id || s.defaultTemplateId || s.templates[0]?.id || "";
-      }
-    }
+    if (step === 3) initStep4Draft();
+    if (step === 1 || step === 4 || step === 5) await refreshSync();
     render();
   }
 
@@ -251,7 +240,7 @@ export function createWizardController({ getState, onSave, onSettingsReplaced, n
       );
 
     body.append(el("div", { className: "wizard-choice-grid" },
-      card("wizard-choice-fresh", "fresh", "Nové nastavení", " badge-accent", "Nastavit PísařIO nově / aktualizovat", "Během 2 minut nastavíš lokální Ollamu, LM Studio nebo OpenRouter, zálohu, zkratky (Alt+C+C) a vyzkoušíš AI živě.", () => { startChoice = "fresh"; void goToStep(2, { skipSave: true }); }),
+      card("wizard-choice-fresh", "fresh", "Nové nastavení", " badge-accent", "Nastavit PísařIO nově / aktualizovat", "Během 2 minut nastavíš lokální Ollamu, LM Studio nebo OpenRouter, šablony i zkratky (Alt+C+C), vyzkoušíš AI živě a nakonec uložíš zálohu.", () => { startChoice = "fresh"; void goToStep(2, { skipSave: true }); }),
       card("wizard-choice-transfer", "transfer", hasCloud ? "Cloudová kopie nalezena" : "Sync / Záloha", hasCloud ? " badge-success" : "", "Připojit existující Sync nebo nahrát zálohu z jiného PC", hasCloud ? "V účtu prohlížeče už máš uložené nastavení. Stáhneš jej jedním klikem, nebo nahraj soubor .json." : "Obnov nastavení z účtu prohlížeče (chrome.storage.sync) nebo ze souboru pisario-backup-encrypted.json.", () => { startChoice = "transfer"; render(); })
     ));
     if (startChoice !== "transfer" && !hasCloud) return;
@@ -345,32 +334,42 @@ export function createWizardController({ getState, onSave, onSettingsReplaced, n
 
   function renderStep2(body) {
     if (!aiDraft) initAiDraft();
-    const presetRow = el("div", { className: "wizard-preset-row" }, [["ollama", "Lokální Ollama"], ["lmstudio", "LM Studio"], ["openrouter", "Pouze OpenRouter"]].map(([key, label]) =>
+    const presetRow = el("div", { className: "wizard-preset-row" }, [["openrouter", "OpenRouter"], ["ollama", "Lokální Ollama"], ["lmstudio", "LM Studio"]].map(([key, label]) =>
       btn(label, `btn btn-sm wizard-preset-btn${aiDraft.preset === key ? " is-active" : ""}`, () => {
-        const p = PROFILE_PRESETS[key];
-        Object.assign(aiDraft, { preset: key, primaryName: p.name, primaryUrl: p.baseUrl, primaryModel: p.model });
-        if (key === "openrouter" && !aiDraft.primaryKey && aiDraft.backupKey) aiDraft.primaryKey = aiDraft.backupKey;
-        else if (key !== "openrouter" && aiDraft.primaryKey.startsWith("sk-or-")) aiDraft.primaryKey = "";
+        const { openrouter, local } = findTargetProfiles(getState());
+        const cfg = PROFILE_PRESETS[key];
+        const target = key === "openrouter" ? openrouter : local;
+        const useTarget = Boolean(target && (key === "openrouter" || detectPreset(target) === key));
+        Object.assign(aiDraft, {
+          preset: key,
+          primaryId: target?.id || (key === "openrouter" ? DEFAULT_PROFILE_IDS.OPENROUTER_SMART : DEFAULT_PROFILE_IDS.LOCAL_OLLAMA),
+          primaryName: useTarget ? target.name : cfg.name,
+          primaryUrl: useTarget ? target.baseUrl : cfg.baseUrl,
+          primaryModel: useTarget ? target.model : cfg.model
+        });
+        if (key === "openrouter") {
+          aiDraft.primaryKey = aiDraft.backupKey || target?.apiKey || (aiDraft.primaryKey.startsWith("sk-or-") ? aiDraft.primaryKey : "");
+        } else {
+          if (aiDraft.primaryKey.startsWith("sk-or-") && !aiDraft.backupKey) aiDraft.backupKey = aiDraft.primaryKey;
+          aiDraft.primaryKey = target?.apiKey || "";
+        }
         render();
       }, { dataset: { wizardPreset: key } })
     ));
 
     const urlInput = inp("url", "wizard-primary-url", aiDraft.primaryUrl, "http://127.0.0.1:11434/v1", (v) => { aiDraft.primaryUrl = v; });
-    const modelInput = inp("text", "wizard-primary-model", aiDraft.primaryModel, "gemma3:12b nebo google/gemini-2.5-flash", (v) => { aiDraft.primaryModel = v; }, { autocomplete: "off", spellcheck: false });
+    const modelInput = inp("text", "wizard-primary-model", aiDraft.primaryModel, "google/gemini-3.8-flash nebo gemma3:12b", (v) => { aiDraft.primaryModel = v; }, { autocomplete: "off", spellcheck: false });
     const toggleModelsBtn = el("button", { type: "button", id: "wizard-btn-toggle-models", className: "btn btn-secondary btn-sm model-picker-toggle", text: "▾", title: "Otevřít seznam načtených modelů", "aria-label": "Otevřít seznam načtených modelů", hidden: true });
     const modelsPanel = el("div", { id: "wizard-primary-models-panel", className: "model-picker-panel", hidden: true });
-    activeModelPicker = createModelPicker({
-      inputEl: modelInput,
-      panelEl: modelsPanel,
-      toggleBtn: toggleModelsBtn,
-      onSelect: (modelId) => { aiDraft.primaryModel = modelId; }
-    });
+    activeModelPicker = createModelPicker({ inputEl: modelInput, panelEl: modelsPanel, toggleBtn: toggleModelsBtn, onSelect: (modelId) => { aiDraft.primaryModel = modelId; } });
     const keyInput = inp("password", "wizard-primary-key", aiDraft.primaryKey, "sk-or-v1-…", (v) => { aiDraft.primaryKey = v; }, { autocomplete: "off", spellcheck: false });
     const primaryAlert = el("div", { id: "wizard-primary-alert", className: "inline-alert", hidden: true });
 
     const buildPrimary = () => {
       const cfg = PROFILE_PRESETS[aiDraft.preset] || PROFILE_PRESETS.ollama;
-      return { id: aiDraft.primaryId, name: aiDraft.primaryName || cfg.name, baseUrl: aiDraft.primaryUrl.trim(), apiKey: aiDraft.primaryKey.trim(), model: aiDraft.primaryModel.trim(), connectTimeoutMs: cfg.connectTimeoutMs, firstByteTimeoutMs: cfg.firstByteTimeoutMs, denyDataCollection: isOpenRouterUrl(aiDraft.primaryUrl), enabled: true };
+      const existing = getState().profiles.find((p) => p.id === aiDraft.primaryId);
+      const fallbackEffort = aiDraft.preset === "openrouter" ? PROFILE_PRESETS.openrouter.reasoningEffort : PROFILE_PRESETS.ollama.reasoningEffort;
+      return { id: aiDraft.primaryId, name: aiDraft.primaryName || cfg.name, baseUrl: aiDraft.primaryUrl.trim(), apiKey: aiDraft.primaryKey.trim(), model: aiDraft.primaryModel.trim(), connectTimeoutMs: cfg.connectTimeoutMs, firstByteTimeoutMs: cfg.firstByteTimeoutMs, reasoningEffort: existing?.reasoningEffort ?? fallbackEffort, denyDataCollection: true, enabled: true };
     };
 
     const testProfile = (button, alertEl, getProfile, label) =>
@@ -404,11 +403,14 @@ export function createWizardController({ getState, onSave, onSettingsReplaced, n
 
     if (aiDraft.preset !== "openrouter") {
       const orKey = inp("password", "wizard-or-key", aiDraft.backupKey, "sk-or-v1-… (volitelné)", (v) => { aiDraft.backupKey = v; }, { autocomplete: "off", spellcheck: false });
-      const orModel = inp("text", "wizard-or-model", aiDraft.backupModel, "google/gemini-2.5-flash", (v) => { aiDraft.backupModel = v; });
+      const orModel = inp("text", "wizard-or-model", aiDraft.backupModel, "google/gemini-3.8-flash", (v) => { aiDraft.backupModel = v; });
       const orAlert = el("div", { id: "wizard-or-alert", className: "inline-alert", hidden: true });
       const testOrBtn = btn("Otestovat OpenRouter", "btn btn-secondary btn-sm", () => {
         if (!aiDraft.backupKey.trim()) return setAlert(orAlert, "Vlož OpenRouter API klíč pro test.", "warning");
-        return testProfile(testOrBtn, orAlert, () => ({ ...PROFILE_PRESETS.openrouter, id: aiDraft.backupId, name: "OpenRouter (Záložní)", apiKey: aiDraft.backupKey.trim(), model: aiDraft.backupModel.trim() || PROFILE_PRESETS.openrouter.model, enabled: true }), "záložní OpenRouter");
+        return testProfile(testOrBtn, orAlert, () => {
+          const prevOr = getState().profiles.find((p) => p.id === aiDraft.backupId);
+          return { ...PROFILE_PRESETS.openrouter, id: aiDraft.backupId, name: "OpenRouter (Záložní)", apiKey: aiDraft.backupKey.trim(), model: aiDraft.backupModel.trim() || PROFILE_PRESETS.openrouter.model, reasoningEffort: prevOr?.reasoningEffort ?? PROFILE_PRESETS.openrouter.reasoningEffort, enabled: true };
+        }, "záložní OpenRouter");
       }, { id: "wizard-btn-test-or" });
       const orSec = section("Záložní OpenRouter (Fallback při vypnuté lokální AI)", el("p", { className: "muted", text: "Při výpadku lokálního serveru PísařIO automaticky přepne na OpenRouter (data_collection: deny)." }), el("div", { className: "grid-2" }, field("OpenRouter API klíč (volitelné)", orKey), field("Záložní model", orModel)), row(testOrBtn), orAlert);
       orSec.id = "wizard-backup-or-section";
@@ -417,39 +419,48 @@ export function createWizardController({ getState, onSave, onSettingsReplaced, n
 
     stepNextValidator = async () => {
       const check = validateProfileBaseUrl(aiDraft.primaryUrl);
-      if (!check.ok) {
-        setAlert(primaryAlert, check.error, "error");
-        urlInput.focus();
-        return false;
-      }
-      if (!aiDraft.primaryModel.trim()) {
-        setAlert(primaryAlert, "Vyplň prosím název modelu primárního profilu.", "error");
-        modelInput.focus();
-        return false;
-      }
+      if (!check.ok) { setAlert(primaryAlert, check.error, "error"); urlInput.focus(); return false; }
+      if (!aiDraft.primaryModel.trim()) { setAlert(primaryAlert, "Vyplň prosím název modelu primárního profilu.", "error"); modelInput.focus(); return false; }
       const s = getState();
       const cfg = PROFILE_PRESETS[aiDraft.preset] || PROFILE_PRESETS.ollama;
-      let profiles = s.profiles.map((p) =>
-        p.id === aiDraft.primaryId
-          ? { ...p, name: aiDraft.primaryName || p.name, baseUrl: check.normalizedUrl, model: aiDraft.primaryModel.trim(), apiKey: aiDraft.primaryKey.trim(), denyDataCollection: isOpenRouterUrl(check.normalizedUrl) ? true : p.denyDataCollection, connectTimeoutMs: cfg.connectTimeoutMs, firstByteTimeoutMs: cfg.firstByteTimeoutMs, enabled: true }
-          : p
-      );
-      const fallbackChain = [...s.fallbackChain];
-      if (aiDraft.preset !== "openrouter") {
-        const hasBackup = profiles.some((p) => p.id === aiDraft.backupId && p.id !== aiDraft.primaryId);
-        if (hasBackup) {
-          profiles = profiles.map((p) => (p.id === aiDraft.backupId ? { ...p, apiKey: aiDraft.backupKey.trim(), model: aiDraft.backupModel.trim() || p.model } : p));
-        } else if (aiDraft.backupKey.trim()) {
-          profiles.push({ ...PROFILE_PRESETS.openrouter, id: "cloud-openrouter", name: "OpenRouter (Záložní)", apiKey: aiDraft.backupKey.trim(), model: aiDraft.backupModel.trim() || PROFILE_PRESETS.openrouter.model, enabled: true });
-          if (!fallbackChain.includes("cloud-openrouter")) fallbackChain.push("cloud-openrouter");
+      let { profiles, templates } = s;
+      let fallbackChain = [...s.fallbackChain];
+      const upsert = (list, item, exists) => (exists ? list.map((p) => (p.id === item.id ? item : p)) : [...list, item]);
+      const key = aiDraft.primaryKey.trim();
+      if (aiDraft.preset === "openrouter") {
+        const prev = profiles.find((p) => p.id === aiDraft.primaryId);
+        const saved = { ...(prev || cfg), id: aiDraft.primaryId, name: aiDraft.primaryName || prev?.name || cfg.name, baseUrl: check.normalizedUrl, model: aiDraft.primaryModel.trim(), apiKey: key, connectTimeoutMs: prev?.connectTimeoutMs ?? cfg.connectTimeoutMs, firstByteTimeoutMs: prev?.firstByteTimeoutMs ?? cfg.firstByteTimeoutMs, reasoningEffort: prev?.reasoningEffort ?? PROFILE_PRESETS.openrouter.reasoningEffort, denyDataCollection: prev?.denyDataCollection ?? true, enabled: prev ? prev.enabled : false };
+        if (key) {
+          profiles = propagateOpenRouterCredentials(profiles, saved, { previousApiKey: prev?.apiKey ?? "" }).profiles;
+          templates = bindRecommendedTemplateProfiles(templates, profiles).templates;
+          if (!fallbackChain.includes(saved.id)) fallbackChain.unshift(saved.id);
+        } else {
+          profiles = upsert(profiles, saved, Boolean(prev));
+          if (!fallbackChain.includes(saved.id)) fallbackChain.push(saved.id);
+        }
+      } else {
+        const prevLocal = profiles.find((p) => p.id === aiDraft.primaryId);
+        const savedLocal = { ...(prevLocal || cfg), id: aiDraft.primaryId, name: aiDraft.primaryName || prevLocal?.name || cfg.name, baseUrl: check.normalizedUrl, model: aiDraft.primaryModel.trim(), apiKey: key, connectTimeoutMs: cfg.connectTimeoutMs, firstByteTimeoutMs: cfg.firstByteTimeoutMs, reasoningEffort: prevLocal?.reasoningEffort ?? PROFILE_PRESETS.ollama.reasoningEffort, denyDataCollection: prevLocal?.denyDataCollection ?? true, enabled: true };
+        profiles = upsert(profiles, savedLocal, Boolean(prevLocal));
+        fallbackChain = [savedLocal.id, ...fallbackChain.filter((id) => id !== savedLocal.id)];
+        const backupKey = aiDraft.backupKey.trim();
+        const prevOr = profiles.find((p) => p.id === aiDraft.backupId && p.id !== savedLocal.id);
+        if (backupKey) {
+          const orCfg = PROFILE_PRESETS.openrouter;
+          const savedOr = { ...(prevOr || orCfg), id: prevOr?.id || DEFAULT_PROFILE_IDS.OPENROUTER_SMART, name: prevOr?.name || "OpenRouter (Záložní)", baseUrl: prevOr?.baseUrl || orCfg.baseUrl, apiKey: backupKey, model: aiDraft.backupModel.trim() || prevOr?.model || orCfg.model, reasoningEffort: prevOr?.reasoningEffort ?? orCfg.reasoningEffort, denyDataCollection: prevOr?.denyDataCollection ?? true, enabled: prevOr ? prevOr.enabled : false };
+          profiles = propagateOpenRouterCredentials(profiles, savedOr, { previousApiKey: prevOr?.apiKey ?? "" }).profiles;
+          templates = bindRecommendedTemplateProfiles(templates, profiles).templates;
+          if (!fallbackChain.includes(savedOr.id)) fallbackChain.push(savedOr.id);
+        } else if (prevOr) {
+          profiles = profiles.map((p) => (p.id === prevOr.id ? { ...p, apiKey: "", model: aiDraft.backupModel.trim() || p.model, reasoningEffort: p.reasoningEffort ?? PROFILE_PRESETS.openrouter.reasoningEffort } : p));
         }
       }
-      await onSave({ ...s, profiles, fallbackChain }, "");
+      await onSave({ ...s, profiles, fallbackChain, templates }, "");
       return true;
     };
   }
 
-  function renderStep3(body) {
+  function renderStep5Sync(body) {
     const keyCount = getState().profiles.filter((p) => p.apiKey?.trim()).length;
     const avail = Boolean(syncOverview?.available);
     const enabled = Boolean(syncOverview?.state?.enabled);
@@ -500,7 +511,7 @@ export function createWizardController({ getState, onSave, onSettingsReplaced, n
         }
       }),
       createPassphraseSection({
-        title: "Stáhnout první šifrovanou zálohu do souboru (volitelné)",
+        title: "Stáhnout kompletní šifrovanou zálohu do souboru (volitelné)",
         passId: "wizard-export-pass",
         confirmId: "wizard-export-pass-confirm",
         placeholder: "Heslo zálohy (min. 10 znaků)…",
@@ -514,7 +525,7 @@ export function createWizardController({ getState, onSave, onSettingsReplaced, n
     );
   }
 
-  function renderStep4(body) {
+  function renderStep3Templates(body) {
     const s = getState();
     if (!step4Draft) initStep4Draft();
     const existingIds = new Set(s.templates.map((t) => t.id));
@@ -544,7 +555,7 @@ export function createWizardController({ getState, onSave, onSettingsReplaced, n
     });
     const recordBtn = el("button", { type: "button", id: "wizard-btn-record-shortcut", className: "btn btn-secondary btn-sm", text: "Nahrát zkratku" });
     const clearBtn = el("button", { type: "button", id: "wizard-btn-clear-shortcut", className: "btn btn-ghost btn-sm", text: "Vymazat" });
-    const hintEl = el("small", { className: "field-hint", text: "Doporučení: přiřaď Alt+C+C šabloně „Přeložit (CZ ↔ EN)“. Český AltGr zůstává chráněn." });
+    const hintEl = el("small", { className: "field-hint", text: "Doporučení: přiřaď Alt+C+C šabloně „Přeložit CZ ↔ EN (AI)“. Český AltGr zůstává chráněn." });
     const alertEl = el("div", { className: "inline-alert", hidden: true });
 
     activeRecorder = createShortcutRecorder({
@@ -608,16 +619,20 @@ export function createWizardController({ getState, onSave, onSettingsReplaced, n
     };
   }
 
-  function renderStep5(body) {
+  function renderStep4Sandbox(body) {
     const s = getState();
     const pMap = new Map(s.profiles.map((p) => [p.id, p]));
     const chain = s.fallbackChain.map((id) => pMap.get(id)).filter((p) => p?.enabled).map((p) => p.name);
+    if (!sandboxDraft.userPicked || !sandboxDraft.templateId || !s.templates.some((t) => t.id === sandboxDraft.templateId)) {
+      const prefId = chain.length === 0 ? "quick-translate-cz-en" : s.defaultTemplateId;
+      sandboxDraft.templateId = s.templates.find((t) => t.id === prefId)?.id || s.defaultTemplateId || s.templates[0]?.id || "";
+    }
     const defTpl = s.templates.find((t) => t.id === s.defaultTemplateId);
     const shortcuts = [`Alt+Q (${defTpl?.title || "–"})`, ...s.templates.filter((t) => t.shortcut).map((t) => `${t.shortcut} (${t.title})`)];
     const sumItem = (label, val) =>
       el("div", { className: "wizard-summary-item" }, el("span", { className: "wizard-summary-label", text: label }), el("span", { className: "wizard-summary-value", text: val }));
 
-    const tplSelect = selectTpl("wizard-sandbox-template", s.templates, sandboxDraft.templateId, (v) => { sandboxDraft.templateId = v; });
+    const tplSelect = selectTpl("wizard-sandbox-template", s.templates, sandboxDraft.templateId, (v) => { sandboxDraft.templateId = v; sandboxDraft.userPicked = true; });
     const textarea = el("textarea", { id: "wizard-sandbox-input", rows: 3, maxLength: LIMITS.MAX_WIZARD_SANDBOX_CHARS || 2000, value: sandboxDraft.text, on: { input: (e) => { sandboxDraft.text = e.target.value; } } });
     const metaEl = el("div", { id: "wizard-sandbox-meta", className: "wizard-sandbox-meta", text: sandboxDraft.result?.meta || "" });
     const outputEl = el("div", { id: "wizard-sandbox-result", className: "wizard-sandbox-output", text: sandboxDraft.result?.text || "Klikni na „Vyzkoušet teď“ pro okamžité ověření reálného AI výstupu." });
@@ -625,17 +640,33 @@ export function createWizardController({ getState, onSave, onSettingsReplaced, n
     const runBtn = btn("Vyzkoušet teď", "btn btn-primary btn-sm", () => {
       const text = textarea.value.trim();
       if (!text) return setAlert(alertEl, "Napiš prosím krátký testovací text.", "error");
-      metaEl.textContent = "Zpracovávám přes AI…";
+      const tpl = getState().templates.find((t) => t.id === tplSelect.value);
+      const isTranslate = tpl?.kind === TEMPLATE_KINDS.TRANSLATE;
+      metaEl.textContent = isTranslate ? "Překládám text…" : "Zpracovávám přes AI…";
       return runBusy(runBtn, alertEl, "", "Nepodařilo se kontaktovat Service Worker PísařIO.", async () => {
-        const res = await chrome.runtime.sendMessage({ type: "PISARIO_WIZARD_SANDBOX_RUN", templateId: tplSelect.value, text });
+        const engine = tpl?.translateEngine || TRANSLATE_ENGINES.AUTO;
+        const chromeLocalResult =
+          isTranslate &&
+          (engine === TRANSLATE_ENGINES.AUTO || engine === TRANSLATE_ENGINES.CHROME_LOCAL) &&
+          typeof globalThis.PisarChromeLocalTranslator?.translateText === "function"
+            ? await globalThis.PisarChromeLocalTranslator.translateText({
+                text,
+                sourceLang: tpl.translateSourceLang,
+                targetLang: tpl.translateTargetLang
+              }).catch(() => null)
+            : null;
+        const msg = { type: "PISARIO_WIZARD_SANDBOX_RUN", templateId: tplSelect.value, text };
+        if (chromeLocalResult) msg.chromeLocalResult = chromeLocalResult;
+        const res = await chrome.runtime.sendMessage(msg);
         if (res?.ok) {
-          const metaText = `Profil: ${res.profileName || "AI"}${res.usedFallback ? " • Záložní profil" : ""}${typeof res.latencyMs === "number" ? ` • ${res.latencyMs} ms` : ""}`;
+          const fallbackLabel = isTranslate ? " • Záložní zdroj" : " • Záložní profil";
+          const metaText = `${isTranslate ? "Překladač" : "Profil"}: ${res.profileName || "AI"}${res.usedFallback ? fallbackLabel : ""}${typeof res.latencyMs === "number" ? ` • ${res.latencyMs} ms` : ""}`;
           sandboxDraft.result = { text: res.result || "", meta: metaText };
           outputEl.textContent = res.result || "(prázdná odpověď)";
           metaEl.textContent = metaText;
         } else {
           metaEl.textContent = "";
-          setAlert(alertEl, res?.error || "AI požadavek selhal. Zkontroluj běžící server nebo API klíč.", "error");
+          setAlert(alertEl, res?.error || "Požadavek selhal. Zkontroluj běžící server nebo API klíč.", "error");
         }
       });
     }, { id: "wizard-btn-sandbox-run" });
@@ -677,7 +708,7 @@ export function createWizardController({ getState, onSave, onSettingsReplaced, n
       stepper
     );
     const body = el("div", { className: "wizard-body", dataset: { wizardStep: String(step) } });
-    [renderStep1, renderStep2, renderStep3, renderStep4, renderStep5][step - 1](body);
+    [renderStep1, renderStep2, renderStep3Templates, renderStep4Sandbox, renderStep5Sync][step - 1](body);
     const footer = el("div", { className: "wizard-footer" },
       btn(step === 5 ? "Zavřít" : "Přeskočit / Zavřít", "btn btn-ghost", () => void close({ completed: false }), { id: "wizard-btn-close" }),
       el("div", { className: "btn-group" },
@@ -695,7 +726,7 @@ export function createWizardController({ getState, onSave, onSettingsReplaced, n
     startChoice = "fresh";
     aiDraft = null;
     step4Draft = null;
-    sandboxDraft = { templateId: "", text: SAMPLES.cs, result: null };
+    sandboxDraft = { templateId: "", text: SAMPLES.cs, result: null, userPicked: false };
     await refreshSync();
     rootEl.hidden = false;
     document.addEventListener("keydown", onGlobalKeyDown);

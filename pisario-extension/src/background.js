@@ -17,38 +17,15 @@ import {
   isUrlBlacklisted,
   normalizeDomainPattern
 } from "./core/domain-utils.js";
-import {
-  PisarClientError,
-  executeWithFallback,
-  fetchProfileModels,
-  testProfileConnection
-} from "./ai-client.js";
-import {
-  MENU_OPTIONS_ID,
-  MENU_TPL_PREFIX,
-  rebuildContextMenus
-} from "./context-menus.js";
-import {
-  ensureInitialized,
-  getOnboardingState,
-  getSettings,
-  saveSettings
-} from "./storage.js";
-import {
-  recordCompletionUsage,
-  recordFailureUsage,
-  recordUsageEvent
-} from "./usage-storage.js";
-import {
-  handleSyncStorageChange,
-  pullSettingsFromSync,
-  pushSettingsToSync
-} from "./sync-manager.js";
-import {
-  resolveActiveFrameId,
-  sendMessageToFrame,
-  syncContentIndexes
-} from "./background-content-sync.js";
+import { PisarClientError, fetchProfileModels, testProfileConnection } from "./ai-client.js";
+import { isTranslateTemplate } from "./core/translator.js";
+import { executeTemplateAction } from "./translator-client.js";
+import { MENU_OPTIONS_ID, MENU_TPL_PREFIX, rebuildContextMenus } from "./context-menus.js";
+import { ensureInitialized, getOnboardingState, getSettings, saveSettings } from "./storage.js";
+import { recordCompletionUsage, recordFailureUsage, recordUsageEvent } from "./usage-storage.js";
+import { buildOverlayUsageSummary } from "./overlay-usage.js";
+import { handleSyncStorageChange, pullSettingsFromSync, pushSettingsToSync } from "./sync-manager.js";
+import { resolveActiveFrameId, sendMessageToFrame, syncContentIndexes } from "./background-content-sync.js";
 
 const activeRequests = new Map();
 let dnrQueue = Promise.resolve();
@@ -62,6 +39,43 @@ function logFailureUsage(err, template) {
   if (err instanceof PisarClientError) {
     void recordFailureUsage(err, template).catch(() => {});
   }
+}
+
+function createFrameChromeLocalRunner(tabId, frameId) {
+  return async ({ text, sourceLang, targetLang, timeoutMs, signal } = {}) => {
+    if (signal?.aborted) return { ok: false, unavailable: false, code: "USER_CANCELLED" };
+    let onAbort = null;
+    try {
+      const msgPromise = sendMessageToFrame(
+        tabId,
+        frameId,
+        { type: "PISARIO_CHROME_LOCAL_TRANSLATE", text, sourceLang, targetLang, timeoutMs },
+        { allowInject: false }
+      ).catch(() => null);
+      const res = signal
+        ? await Promise.race([
+            msgPromise,
+            new Promise((resolve) => {
+              onAbort = () => resolve({ ok: false, unavailable: false, code: "USER_CANCELLED" });
+              signal.addEventListener("abort", onAbort, { once: true });
+            })
+          ])
+        : await msgPromise;
+      if (res && typeof res === "object" && (res.ok === false || typeof res.text === "string")) {
+        return res;
+      }
+    } catch {
+      // Rám neodpovídá nebo nepodporuje lokální překladač Chromu
+    } finally {
+      if (onAbort && signal) signal.removeEventListener("abort", onAbort);
+    }
+    return {
+      ok: false,
+      unavailable: true,
+      code: "CHROME_TRANSLATOR_UNAVAILABLE",
+      error: "Lokální překladač Chromu není v tomto rámu dostupný."
+    };
+  };
 }
 
 function isOptionsUrl(url) {
@@ -201,7 +215,7 @@ async function runTemplateOnTab(tab, templateId, { frameId = null, frameUrl = nu
   activeRequests.set(requestId, controller);
 
   try {
-    await syncDynamicDnrRules();
+    if (!isTranslateTemplate(template)) await syncDynamicDnrRules();
     await sendMessageToFrame(
       tab.id,
       targetFrameId,
@@ -213,10 +227,12 @@ async function runTemplateOnTab(tab, templateId, { frameId = null, frameUrl = nu
       { allowInject: false }
     );
 
-    const completion = await executeWithFallback(settings, template, extracted.text, {
-      signal: controller.signal
+    const completion = await executeTemplateAction(settings, template, extracted.text, {
+      signal: controller.signal,
+      tryChromeLocal: createFrameChromeLocalRunner(tab.id, targetFrameId)
     });
     logCompletionUsage(completion, template);
+    const usageSummary = await buildOverlayUsageSummary(settings, completion);
 
     const effectiveReadonlyMode =
       !template.readonlyMode || template.readonlyMode === READONLY_MODES.INHERIT
@@ -235,6 +251,8 @@ async function runTemplateOnTab(tab, templateId, { frameId = null, frameUrl = nu
         templateTitle: template.title,
         profileName: completion.profileName,
         usedFallback: completion.usedFallback,
+        googleTranslateUrl: completion.googleTranslateUrl || "",
+        usageSummary,
         readonlyMode: effectiveReadonlyMode,
         availableTemplates: getAvailableTemplatesSummary(settings)
       },
@@ -559,11 +577,16 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       activeRequests.set(requestId, controller);
 
       try {
-        await syncDynamicDnrRules();
-        const completion = await executeWithFallback(settings, template, sourceText, {
-          signal: controller.signal
+        if (!isTranslateTemplate(template)) await syncDynamicDnrRules();
+        const frameId = typeof sender.frameId === "number" ? sender.frameId : 0;
+        const completion = await executeTemplateAction(settings, template, sourceText, {
+          signal: controller.signal,
+          tryChromeLocal: sender.tab?.id
+            ? createFrameChromeLocalRunner(sender.tab.id, frameId)
+            : null
         });
         logCompletionUsage(completion, template);
+        const usageSummary = await buildOverlayUsageSummary(settings, completion);
         sendResponse({
           ok: true,
           result: completion.text,
@@ -571,7 +594,9 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
           templateId: template.id,
           templateTitle: template.title,
           profileName: completion.profileName,
-          usedFallback: completion.usedFallback
+          usedFallback: completion.usedFallback,
+          googleTranslateUrl: completion.googleTranslateUrl || "",
+          usageSummary
         });
       } catch (err) {
         const cancelled =
@@ -638,6 +663,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       return false;
     }
     (async () => {
+      let template = null;
       try {
         const text = String(message.text ?? "");
         if (!text.trim()) {
@@ -655,7 +681,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         const settings = await getSettings();
         const requestedId =
           typeof message.templateId === "string" ? message.templateId.trim() : "";
-        const template =
+        template =
           (requestedId ? settings.templates.find((tpl) => tpl.id === requestedId) : null) ??
           settings.templates.find((tpl) => tpl.id === settings.defaultTemplateId) ??
           settings.templates[0];
@@ -665,8 +691,12 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
           return;
         }
 
-        await syncDynamicDnrRules();
-        const completion = await executeWithFallback(settings, template, text);
+        if (!isTranslateTemplate(template)) await syncDynamicDnrRules();
+        const hasLocal =
+          message.chromeLocalResult && typeof message.chromeLocalResult === "object";
+        const completion = await executeTemplateAction(settings, template, text, {
+          tryChromeLocal: hasLocal ? async () => message.chromeLocalResult : null
+        });
         logCompletionUsage(completion, template);
         sendResponse({
           ok: true,
@@ -674,6 +704,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
           outputFormat: completion.outputFormat,
           profileName: completion.profileName,
           usedFallback: completion.usedFallback,
+          googleTranslateUrl: completion.googleTranslateUrl || "",
           latencyMs: completion.latencyMs
         });
       } catch (err) {

@@ -197,7 +197,7 @@ describe(
           return origSend(msg);
         };
 
-        // Vyber profil OpenRouter (kde je předvyplněný google/gemini-2.5-flash)
+        // Vyber profil OpenRouter Fast (kde je předvyplněný google/gemini-3.5-flash-lite)
         const editBtns = document.querySelectorAll("#profiles-list .btn-secondary");
         editBtns[1].click();
 
@@ -247,7 +247,7 @@ describe(
       })()`);
 
       assert.equal(state.initialHidden, true);
-      assert.equal(state.initialValue, "google/gemini-2.5-flash");
+      assert.equal(state.initialValue, "google/gemini-3.5-flash-lite");
       assert.equal(state.afterLoadOpen, true);
       assert.equal(
         state.afterLoadOptionCount,

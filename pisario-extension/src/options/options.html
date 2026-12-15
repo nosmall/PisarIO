@@ -17,7 +17,7 @@
           <div>
             <h1>
               PísařIO • Nastavení
-              <span id="app-version-badge" class="app-version-tag">v1.7.3</span>
+              <span id="app-version-badge" class="app-version-tag">v1.12.0</span>
             </h1>
             <p class="subtitle">
               Lokální i cloudová korektura a překlad textu (zkratka <kbd>Alt+Q</kbd>)
@@ -125,7 +125,7 @@
                       required
                       autocomplete="off"
                       spellcheck="false"
-                      placeholder="gemma3:12b nebo google/gemini-2.5-flash"
+                      placeholder="např. google/gemini-3.8-flash nebo gemma3:12b"
                     />
                     <button
                       type="button"
@@ -154,9 +154,21 @@
                     <input type="number" id="profile-ttfb-sec" min="1" max="120" step="1" value="8" />
                   </label>
                 </div>
+                <label class="field">
+                  <span>Skryté uvažování modelu (Reasoning / Thinking)</span>
+                  <select id="profile-reasoning-effort">
+                    <option value="none">Vypnuto (none) – nejrychlejší a nejlevnější (doporučeno)</option>
+                    <option value="minimal">Minimální (minimal) – lehké uvažování (~10 %)</option>
+                    <option value="low">Nízké (low)</option>
+                    <option value="medium">Střední (medium)</option>
+                    <option value="high">Vysoké (high)</option>
+                    <option value="default">Výchozí modelu (bez omezení)</option>
+                  </select>
+                  <small class="field-hint">U thinking modelů (např. Gemini 3.x) vypnutí zabrání dlouhému čekání a účtování skrytých reasoning tokenů.</small>
+                </label>
 
                 <label class="checkbox-row">
-                  <input type="checkbox" id="profile-deny-data" />
+                  <input type="checkbox" id="profile-deny-data" checked />
                   <span>Zakázat trénování a sběr dat na OpenRouteru (<code>data_collection: deny</code>)</span>
                 </label>
 
@@ -180,24 +192,24 @@
         <section id="panel-templates" class="tab-panel" role="tabpanel" hidden>
           <div class="split-layout">
             <div class="card">
-              <div class="card-head">
-                <div>
+              <div class="card-head templates-card-head">
+                <div class="templates-card-head-top">
                   <h2>Šablony v kontextovém menu</h2>
-                  <p class="muted">
-                    Výchozí šablona označená <span class="star-mark">★</span> se spouští klávesovou zkratkou <kbd>Alt+Q</kbd>.
-                  </p>
+                  <div class="btn-group templates-head-actions">
+                    <button type="button" id="btn-reset-templates" class="btn btn-ghost btn-sm">Obnovit výchozí</button>
+                    <button type="button" id="btn-add-template" class="btn btn-primary btn-sm">+ Nová šablona</button>
+                  </div>
                 </div>
-                <div class="btn-group">
-                  <button type="button" id="btn-reset-templates" class="btn btn-ghost">Obnovit výchozí</button>
-                  <button type="button" id="btn-add-template" class="btn btn-primary">+ Nová šablona</button>
-                </div>
+                <p class="muted">
+                  Výchozí šablona označená <span class="star-mark">★</span> se spouští klávesovou zkratkou <kbd>Alt+Q</kbd>.
+                </p>
               </div>
               <div class="templates-toolbar">
                 <label class="field templates-readonly-field">
-                  <span>Chování u statického textu na stránce</span>
+                  <span>Statický text na stránce</span>
                   <select id="global-readonly-mode">
                     <option value="popover">Plovoucí čtecí bublina (výchozí)</option>
-                    <option value="inline">Přímé nahrazení přímo v textu stránky</option>
+                    <option value="inline">Přímé nahrazení ve stránce</option>
                   </select>
                 </label>
                 <label class="field templates-format-field">
@@ -217,13 +229,14 @@
                     <option value="off">Vypnuto (pouze menu a zkratky)</option>
                   </select>
                 </label>
-                <button
-                  type="button"
-                  id="btn-add-missing-templates"
-                  class="btn btn-secondary btn-sm"
-                  hidden
-                >
-                  + Doplnit nové výchozí šablony
+              </div>
+              <div id="missing-templates-banner" class="missing-templates-banner" role="region" aria-label="Nové výchozí šablony" hidden>
+                <div class="missing-templates-copy">
+                  <strong id="missing-templates-title">Nové výchozí šablony k dispozici</strong>
+                  <small id="missing-templates-desc" class="field-hint"></small>
+                </div>
+                <button type="button" id="btn-add-missing-templates" class="btn btn-secondary btn-sm">
+                  + Doplnit šablony
                 </button>
               </div>
               <div id="templates-list" class="item-list"></div>
@@ -243,32 +256,64 @@
                 </label>
 
                 <label class="field">
-                  <span>Instrukce pro AI (System prompt)</span>
-                  <textarea
-                    id="template-instruction"
-                    rows="5"
-                    maxlength="4000"
-                    required
-                    placeholder="Popiš přesně, co má model s textem udělat..."
-                  ></textarea>
-                  <small class="field-hint">
-                    Ochrana proti konverzačnímu balastu (Zero-Chat) a izolace <code>&lt;user_text&gt;</code> se doplňují automaticky.
-                  </small>
+                  <span>Typ akce</span>
+                  <select id="template-kind">
+                    <option value="ai">AI zpracování (LLM prompt)</option>
+                    <option value="translate">Rychlý překlad (Google / Chrome – bez AI profilu)</option>
+                  </select>
                 </label>
 
-                <label class="field">
-                  <span>AI profil pro tuto šablonu</span>
-                  <select id="template-profile-id"></select>
-                </label>
-
-                <div id="template-fallback-wrap" class="sub-box" hidden>
-                  <label class="checkbox-row">
-                    <input type="checkbox" id="template-allow-fallback" checked />
-                    <span>Povolit záložní profil (Fallback) při výpadku</span>
+                <div id="template-ai-fields" class="form-stack">
+                  <label class="field">
+                    <span>Instrukce pro AI (System prompt)</span>
+                    <textarea
+                      id="template-instruction"
+                      rows="5"
+                      maxlength="4000"
+                      required
+                      placeholder="Popiš přesně, co má model s textem udělat..."
+                    ></textarea>
+                    <small class="field-hint">
+                      Ochrana proti konverzačnímu balastu (Zero-Chat) a izolace <code>&lt;user_text&gt;</code> se doplňují automaticky.
+                    </small>
                   </label>
-                  <small class="field-hint">
-                    Při vypnutí poběží šablona výhradně na vybraném profilu – citlivá data nikdy neodejdou jinam.
-                  </small>
+
+                  <label class="field">
+                    <span>AI profil pro tuto šablonu</span>
+                    <select id="template-profile-id"></select>
+                  </label>
+
+                  <div id="template-fallback-wrap" class="sub-box" hidden>
+                    <label class="checkbox-row">
+                      <input type="checkbox" id="template-allow-fallback" checked />
+                      <span>Povolit záložní profil (Fallback) při výpadku</span>
+                    </label>
+                    <small class="field-hint">
+                      Při vypnutí poběží šablona výhradně na vybraném profilu – citlivá data nikdy neodejdou jinam.
+                    </small>
+                  </div>
+                </div>
+
+                <div id="template-translate-fields" class="form-stack translate-config-box" hidden>
+                  <label class="field">
+                    <span>Zdroj překladu (bez AI profilu)</span>
+                    <select id="template-translate-engine">
+                      <option value="auto">Automaticky (Chrome lokální → Google Translate Web)</option>
+                      <option value="chrome-local">Pouze Chrome lokální překladač (100% offline)</option>
+                      <option value="google-web">Google Translate Web (online)</option>
+                    </select>
+                  </label>
+                  <div class="grid-2">
+                    <label class="field">
+                      <span>Cílový směr / jazyk</span>
+                      <select id="template-translate-target"></select>
+                    </label>
+                    <label class="field">
+                      <span>Zdrojový jazyk</span>
+                      <select id="template-translate-source"></select>
+                    </label>
+                  </div>
+                  <small id="template-chrome-translator-status" class="field-hint"></small>
                 </div>
 
                 <div class="field">
@@ -310,26 +355,28 @@
                   </select>
                 </label>
 
-                <label class="field">
-                  <span>Formát výstupu</span>
-                  <select id="template-output-format">
-                    <option value="inherit">Dle globálního nastavení</option>
-                    <option value="plain">Čistý text</option>
-                    <option value="rich">Formátovaný text (Rich Text)</option>
-                    <option value="markdown">Markdown</option>
-                  </select>
-                  <small class="field-hint">
-                    Formátovaný text vloží nadpisy, tučné písmo a seznamy do Gmailu či rich-text editorů; v obyčejných textových polích se automaticky převede na čistý text bez hvězdiček.
-                  </small>
-                </label>
+                <div id="template-ai-advanced" class="form-stack">
+                  <label class="field">
+                    <span>Formát výstupu</span>
+                    <select id="template-output-format">
+                      <option value="inherit">Dle globálního nastavení</option>
+                      <option value="plain">Čistý text</option>
+                      <option value="rich">Formátovaný text (Rich Text)</option>
+                      <option value="markdown">Markdown</option>
+                    </select>
+                    <small class="field-hint">
+                      Formátovaný text vloží nadpisy, tučné písmo a seznamy do Gmailu či rich-text editorů; v obyčejných textových polích se automaticky převede na čistý text bez hvězdiček.
+                    </small>
+                  </label>
 
-                <label class="field">
-                  <span>Teplota (kreativita): <strong id="template-temp-value">0.20</strong></span>
-                  <input type="range" id="template-temperature" min="0" max="1" step="0.05" value="0.2" />
-                  <small class="field-hint">
-                    0.0–0.2 pro přesnou korekturu a překlad, 0.3–0.6 pro volnější stylistiku.
-                  </small>
-                </label>
+                  <label class="field">
+                    <span>Teplota (kreativita): <strong id="template-temp-value">0.20</strong></span>
+                    <input type="range" id="template-temperature" min="0" max="1" step="0.05" value="0.2" />
+                    <small class="field-hint">
+                      0.0–0.2 pro přesnou korekturu a překlad, 0.3–0.6 pro volnější stylistiku.
+                    </small>
+                  </label>
+                </div>
 
                 <label class="checkbox-row">
                   <input type="checkbox" id="template-enabled" checked />
@@ -651,7 +698,7 @@
                     Aktualizace spravuje automaticky <strong>Chrome Web Store</strong>.
                   </p>
                 </div>
-                <span id="about-version" class="badge badge-accent">v1.7.3</span>
+                <span id="about-version" class="badge badge-accent">v1.12.0</span>
               </div>
 
               <div class="about-meta-row">
@@ -685,6 +732,7 @@
 
     <div id="wizard-root" class="wizard-backdrop" hidden></div>
 
+    <script src="../chrome-local-translator.js"></script>
     <script type="module" src="./options.js"></script>
   </body>
 </html>

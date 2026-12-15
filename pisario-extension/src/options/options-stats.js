@@ -47,7 +47,8 @@ const PROVIDER_OPTIONS = Object.freeze([
   { value: "", label: "Všichni poskytovatelé" },
   { value: "openrouter", label: "OpenRouter" },
   { value: "local", label: "Lokální / LAN" },
-  { value: "cloud", label: "Ostatní cloud API" }
+  { value: "cloud", label: "Ostatní cloud API" },
+  { value: "translator", label: "Překladač (bez AI)" }
 ]);
 
 function triggerFileDownload(content, filename, mimeType) {
@@ -62,7 +63,7 @@ function triggerFileDownload(content, filename, mimeType) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-export function createStatsController({ getState, notify }) {
+export function createStatsController({ getState, notify, onToggleOverlayUsage }) {
   const root = document.getElementById("stats-root");
   if (!root) {
     return { refresh: async () => {}, render: () => {} };
@@ -77,6 +78,7 @@ export function createStatsController({ getState, notify }) {
   let fxSyncInFlight = false;
   let fxSyncGeneration = 0;
   let localFxWriteDepth = 0;
+  let overlayPrefSaving = false;
   const filterState = {
     range: "30d",
     profileId: "",
@@ -167,6 +169,24 @@ export function createStatsController({ getState, notify }) {
   unpricedNotice.id = "stats-unpriced-notice";
   unpricedNotice.hidden = true;
 
+  const overlayPrefBox = el("div", "stats-overlay-pref");
+  const overlayPrefLabel = el("label", "checkbox-row stats-overlay-pref-toggle");
+  const overlayUsageToggle = document.createElement("input");
+  overlayUsageToggle.type = "checkbox";
+  overlayUsageToggle.id = "stats-show-overlay-usage";
+  overlayUsageToggle.setAttribute("aria-describedby", "stats-show-overlay-usage-hint");
+  overlayPrefLabel.append(
+    overlayUsageToggle,
+    el("span", "", "Zobrazovat cenu, tokeny a odezvu přímo na stránce (Nerd stats)")
+  );
+  const overlayPrefHint = el(
+    "small",
+    "field-hint stats-pref-hint",
+    "Zobrazí kompaktní štítek v čtecí bublině, mini-liště a krátkém oznámení. Dědí výše zvolenou měnu (USD / CZK / EUR); výchozí stav je vypnuto."
+  );
+  overlayPrefHint.id = "stats-show-overlay-usage-hint";
+  overlayPrefBox.append(overlayPrefLabel, overlayPrefHint);
+
   const privacyNote = el(
     "p",
     "muted stats-privacy-note",
@@ -179,6 +199,7 @@ export function createStatsController({ getState, notify }) {
     filtersGrid,
     kpiGrid,
     unpricedNotice,
+    overlayPrefBox,
     privacyNote
   );
 
@@ -421,6 +442,9 @@ export function createStatsController({ getState, notify }) {
   }
 
   function render() {
+    if (!overlayPrefSaving) {
+      overlayUsageToggle.checked = Boolean(getState?.()?.showUsageInOverlay);
+    }
     const effectiveSort = filterState.groupBy === "date" ? "date" : filterState.sortBy;
     const query = queryUsageStats(rawStats, { ...filterState, sortBy: effectiveSort });
     lastQuery = query;
@@ -471,6 +495,36 @@ export function createStatsController({ getState, notify }) {
       void syncFxRates({ force: false, silent: true });
     }
   }
+
+  overlayUsageToggle.addEventListener("change", async () => {
+    const prevChecked = Boolean(getState?.()?.showUsageInOverlay);
+    const nextChecked = overlayUsageToggle.checked;
+    if (typeof onToggleOverlayUsage !== "function") {
+      overlayUsageToggle.checked = prevChecked;
+      return;
+    }
+    overlayPrefSaving = true;
+    overlayUsageToggle.disabled = true;
+    try {
+      const result = await onToggleOverlayUsage(nextChecked);
+      if (result === false) {
+        overlayUsageToggle.checked = prevChecked;
+      }
+    } catch (err) {
+      overlayUsageToggle.checked = prevChecked;
+      notify?.(
+        err instanceof Error ? err.message : "Nepodařilo se uložit nastavení.",
+        "error"
+      );
+    } finally {
+      overlayPrefSaving = false;
+      overlayUsageToggle.disabled = false;
+      const latestState = getState?.();
+      if (latestState && typeof latestState.showUsageInOverlay === "boolean") {
+        overlayUsageToggle.checked = latestState.showUsageInOverlay;
+      }
+    }
+  });
 
   profileFilter.select.addEventListener("change", () => {
     filterState.profileId = profileFilter.select.value;

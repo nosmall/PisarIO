@@ -260,7 +260,7 @@ describe("backup-crypto.js – Šifrované zálohy (PBKDF2-SHA256 + AES-256-GCM 
     const settings = cloneDefaultSettings();
     const plainRes = inspectBackupJsonText(JSON.stringify(settings));
     assert.equal(plainRes.kind, "plain");
-    assert.equal(plainRes.profileCount, 2);
+    assert.equal(plainRes.profileCount, 3);
     assert.equal(plainRes.templateCount, DEFAULT_TEMPLATES.length);
     assert.equal(plainRes.hasApiKeys, false);
 
@@ -336,8 +336,9 @@ describe("sync-codec.js – Sanitizace, chunkování, GZIP, kvóty a SHA-256 int
     settings.profiles[1].apiKey = canaryKey;
 
     const stripped = stripApiKeysForSync(settings);
-    assert.equal("apiKey" in stripped.profiles[0], false);
-    assert.equal("apiKey" in stripped.profiles[1], false);
+    for (const profile of stripped.profiles) {
+      assert.equal("apiKey" in profile, false);
+    }
 
     const encoded = await encodeSettingsToSyncRecords(settings, {
       deviceId: "dev-test",
@@ -353,8 +354,10 @@ describe("sync-codec.js – Sanitizace, chunkování, GZIP, kvóty a SHA-256 int
       profiles: stripped.profiles.map((p) => ({ ...p, apiKey: "sk-evil-injected-key" }))
     };
     const merged = mergeSyncedSettingsWithLocalKeys(maliciousRemote, settings);
-    assert.equal(merged.profiles[0].apiKey, "");
-    assert.equal(merged.profiles[1].apiKey, canaryKey);
+    assert.equal(merged.profiles.find((p) => p.id === "local-ollama")?.apiKey, "");
+    assert.equal(merged.profiles.find((p) => p.id === "openrouter-gemini-3-5-flash-lite")?.apiKey, canaryKey);
+    assert.equal(merged.profiles.find((p) => p.id === "openrouter-gemini-3-8-flash")?.apiKey, canaryKey);
+    assert.equal(JSON.stringify(merged).includes("sk-evil-injected-key"), false);
   });
 
   it("rozdělí velkou konfiguraci do více bloků <= 8 KB, dodrží celkovou kvótu a ověří SHA-256", async () => {
@@ -473,9 +476,11 @@ describe("sync-codec.js – Sanitizace, chunkování, GZIP, kvóty a SHA-256 int
       { profileId: "renamed-id", baseUrl: "https://openrouter.ai/api/v1/", apiKey: "sk-or-v1-by-url" },
       { profileId: "non-existent", baseUrl: "https://unknown.example.test/v1", apiKey: "sk-unmatched" }
     ]);
-    assert.equal(applied.appliedCount, 1);
+    assert.equal(applied.appliedCount, 2);
     assert.equal(applied.unmatchedCount, 1);
+    assert.equal(applied.settings.profiles[0].apiKey, "sk-or-v1-by-url");
     assert.equal(applied.settings.profiles[1].apiKey, "sk-or-v1-by-url");
+    assert.equal(applied.settings.profiles[2].apiKey, "");
   });
 });
 
@@ -649,11 +654,13 @@ describe("sync-manager.js – Vícezařízenová integrace (PC ↔ Notebook) + E
       (err) => err instanceof BackupCryptoError && err.code === "DECRYPT_FAILED"
     );
 
-    // Správné heslo odemkne a doplní API klíč do lokálního profilu na notebooku
+    // Správné heslo odemkne a doplní API klíč do obou lokálních OpenRouter profilů na notebooku
     const unlocked = await laptopSync.unlockEncryptedKeyVault(vaultPass);
-    assert.equal(unlocked.appliedCount, 1);
+    assert.equal(unlocked.appliedCount, 2);
     assert.equal(unlocked.unmatchedCount, 0);
+    assert.equal(unlocked.settings.profiles[0].apiKey, "sk-or-v1-VAULT-TRANSFERRED-KEY");
     assert.equal(unlocked.settings.profiles[1].apiKey, "sk-or-v1-VAULT-TRANSFERRED-KEY");
+    assert.equal(unlocked.settings.profiles[2].apiKey, "");
 
     // Smazání trezoru odstraní položku ze Sync, ale lokální klíč zůstane zachován
     await laptopSync.deleteEncryptedKeyVault();

@@ -11,6 +11,7 @@ import {
   cloneDefaultTemplates
 } from "./core/defaults.js";
 import {
+  bindRecommendedTemplateProfiles,
   mergeImportedSettings,
   normalizeSettings,
   sanitizeSettingsForExport
@@ -81,11 +82,14 @@ export async function saveSettings(nextSettings) {
  */
 export async function resetDefaultTemplates() {
   const current = await getSettings();
-  const defaults = cloneDefaultTemplates();
+  const { templates: boundDefaults } = bindRecommendedTemplateProfiles(
+    cloneDefaultTemplates(),
+    current.profiles
+  );
   return saveSettings({
     ...current,
-    defaultTemplateId: defaults[0].id,
-    templates: defaults
+    defaultTemplateId: boundDefaults[0].id,
+    templates: boundDefaults
   });
 }
 
@@ -104,10 +108,14 @@ export async function addMissingDefaultTemplates() {
     return { settings: current, addedTemplates: [] };
   }
 
-  const addedIds = new Set(toAdd.map((tpl) => tpl.id));
+  const { templates: boundToAdd } = bindRecommendedTemplateProfiles(
+    toAdd,
+    current.profiles
+  );
+  const addedIds = new Set(boundToAdd.map((tpl) => tpl.id));
   const saved = await saveSettings({
     ...current,
-    templates: [...current.templates, ...toAdd]
+    templates: [...current.templates, ...boundToAdd]
   });
   const addedTemplates = saved.templates.filter((tpl) => addedIds.has(tpl.id));
   return { settings: saved, addedTemplates };

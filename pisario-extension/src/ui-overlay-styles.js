@@ -156,7 +156,7 @@
     .pisario-popover {
       position: fixed;
       pointer-events: auto;
-      width: min(480px, calc(100vw - 24px));
+      width: min(520px, calc(100vw - 24px));
       max-height: min(460px, calc(100vh - 24px));
       display: flex;
       flex-direction: column;
@@ -169,7 +169,13 @@
       animation: pisarioFadeIn 150ms ease-out;
     }
 
-    .pisario-popover[data-dragging="true"] {
+    .pisario-popover[data-resized="true"] {
+      max-width: calc(100vw - 24px);
+      max-height: calc(100vh - 24px);
+    }
+
+    .pisario-popover[data-dragging="true"],
+    .pisario-popover[data-resizing="true"] {
       animation: none;
       transition: none;
       user-select: none;
@@ -182,6 +188,7 @@
       padding: 5px 8px;
       min-height: 34px;
       max-height: 40px;
+      flex: 0 0 auto;
       background: var(--bg-subtle);
       border-bottom: 1px solid var(--border);
       cursor: grab;
@@ -244,8 +251,7 @@
     }
 
     .pisario-badge {
-      display: inline-flex;
-      align-items: center;
+      display: inline-block;
       padding: 2px 7px;
       border-radius: 999px;
       background: var(--bg);
@@ -255,15 +261,23 @@
       font-weight: 600;
       line-height: 1.25;
       white-space: nowrap;
-      max-width: 170px;
+      min-width: 0;
+      max-width: 100%;
       overflow: hidden;
       text-overflow: ellipsis;
     }
 
     .pisario-badge-fallback {
+      flex: 0 0 auto;
       background: var(--accent-soft);
       border-color: transparent;
       color: var(--accent-on-soft);
+    }
+
+    .pisario-badge-usage {
+      flex: 0 0 auto; max-width: none; overflow: visible;
+      background: var(--bg-subtle); border-color: var(--border); color: var(--text-muted);
+      font-weight: 500; font-variant-numeric: tabular-nums;
     }
 
     .pisario-popover-body {
@@ -275,6 +289,7 @@
       word-break: break-word;
       user-select: text;
       flex: 1 1 auto;
+      min-height: 0;
     }
 
     .pisario-popover-body[data-loading="true"] {
@@ -379,30 +394,83 @@
     }
 
     .pisario-popover-footer {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      flex-wrap: wrap;
-      gap: 8px;
-      padding: 7px 10px;
-      background: var(--bg-subtle);
-      border-top: 1px solid var(--border);
+      display: flex; align-items: center; justify-content: space-between;
+      flex-wrap: nowrap; gap: 8px; padding: 7px 18px 7px 10px;
+      flex: 0 0 auto;
+      background: var(--bg-subtle); border-top: 1px solid var(--border);
     }
 
     .pisario-footer-meta {
-      display: inline-flex;
-      align-items: center;
-      flex-wrap: wrap;
-      gap: 5px;
-      min-width: 0;
+      display: flex; align-items: center; flex: 1 1 auto;
+      flex-wrap: nowrap; gap: 5px; min-width: 0; overflow: hidden;
     }
 
     .pisario-footer-actions {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      flex: 0 0 auto;
-      margin-left: auto;
+      display: inline-flex; align-items: center; flex-wrap: nowrap;
+      gap: 6px; flex: 0 0 auto; margin-left: auto;
+    }
+
+    @media (max-width: 480px) {
+      .pisario-popover-footer, .pisario-footer-actions { flex-wrap: wrap; }
+    }
+
+    .pisario-popover[data-narrow="true"] .pisario-popover-footer,
+    .pisario-popover[data-narrow="true"] .pisario-footer-actions {
+      flex-wrap: wrap;
+    }
+
+    .pisario-resize-handle {
+      position: absolute;
+      right: 0;
+      bottom: 0;
+      width: 18px;
+      height: 18px;
+      cursor: nwse-resize;
+      touch-action: none;
+      user-select: none;
+      z-index: 2;
+      color: var(--text-muted);
+      transition: color 120ms ease-out;
+    }
+
+    .pisario-resize-handle::after {
+      content: "";
+      position: absolute;
+      right: 3px;
+      bottom: 3px;
+      width: 11px;
+      height: 11px;
+      pointer-events: none;
+      opacity: 0.65;
+      background: linear-gradient(
+        -45deg,
+        transparent 0 2px,
+        currentColor 2px 3.5px,
+        transparent 3.5px 6px,
+        currentColor 6px 7.5px,
+        transparent 7.5px
+      );
+      transition: opacity 120ms ease-out;
+    }
+
+    .pisario-resize-handle:hover,
+    .pisario-resize-handle:focus-visible,
+    .pisario-resize-handle[data-resizing="true"],
+    .pisario-popover[data-resizing="true"] .pisario-resize-handle {
+      color: var(--accent);
+    }
+
+    .pisario-resize-handle:hover::after,
+    .pisario-resize-handle:focus-visible::after,
+    .pisario-resize-handle[data-resizing="true"]::after,
+    .pisario-popover[data-resizing="true"] .pisario-resize-handle::after {
+      opacity: 1;
+    }
+
+    .pisario-resize-handle:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: -3px;
+      border-radius: 4px 0 11px 0;
     }
 
     .pisario-btn-secondary {
@@ -432,6 +500,17 @@
       opacity: 0.55;
       cursor: default;
     }
+
+    .pisario-link-btn {
+      display: inline-flex; align-items: center; gap: 4px;
+      padding: 5px 9px; border-radius: 7px;
+      border: 1px solid var(--border); background: var(--bg); color: var(--accent-on-soft);
+      font-family: inherit; font-size: 12px; font-weight: 600; line-height: 1.2;
+      text-decoration: none; white-space: nowrap; cursor: pointer;
+    }
+    .pisario-link-btn[hidden] { display: none; }
+    .pisario-link-btn:hover,
+    .pisario-link-btn:focus-visible { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-on-soft); outline: none; }
 
     .pisario-btn-primary {
       appearance: none;
@@ -474,7 +553,7 @@
       box-shadow: var(--shadow);
       font-size: 12px;
       line-height: 1.2;
-      max-width: min(500px, calc(100vw - 24px));
+      max-width: min(700px, calc(100vw - 24px));
       animation: pisarioFadeIn 130ms ease-out;
     }
 
@@ -515,204 +594,6 @@
       outline: none;
     }
 
-    .pisario-sel-trigger {
-      position: fixed;
-      pointer-events: auto;
-      appearance: none;
-      width: 30px;
-      height: 30px;
-      padding: 2px;
-      border-radius: 9px;
-      border: 1px solid var(--border);
-      background: var(--bg);
-      box-shadow: 0 6px 18px rgba(15, 23, 42, 0.2), 0 1px 4px rgba(15, 23, 42, 0.1);
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      cursor: pointer;
-      user-select: none;
-      transition: transform 110ms ease-out, border-color 110ms ease-out, box-shadow 110ms ease-out;
-      animation: pisarioFadeIn 120ms ease-out;
-    }
-
-    .pisario-sel-trigger svg { width: 24px; height: 24px; display: block; pointer-events: none; }
-
-    .pisario-sel-trigger:hover {
-      transform: scale(1.06);
-      border-color: var(--accent);
-      box-shadow: 0 8px 22px rgba(37, 99, 235, 0.26), 0 2px 6px rgba(15, 23, 42, 0.14);
-    }
-
-    .pisario-sel-trigger:focus-visible {
-      outline: 2px solid var(--accent);
-      outline-offset: 2px;
-      border-color: var(--accent);
-    }
-
-    .pisario-sel-menu {
-      position: fixed;
-      pointer-events: auto;
-      width: min(360px, calc(100vw - 24px));
-      border-radius: 9px;
-      background: var(--bg);
-      color: var(--text);
-      border: 1px solid var(--border);
-      box-shadow: var(--shadow);
-      display: flex;
-      flex-direction: column;
-      overflow: hidden;
-      user-select: none;
-      animation: pisarioFadeIn 120ms ease-out;
-    }
-
-    .pisario-sel-menu[data-dragging="true"] {
-      animation: none;
-      transition: none;
-      user-select: none;
-    }
-
-    .pisario-sel-header {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 5px;
-      padding: 3px 6px 3px 7px;
-      min-height: 26px;
-      background: var(--bg-subtle);
-      border-bottom: 1px solid var(--border);
-      cursor: grab;
-      touch-action: none;
-    }
-
-    .pisario-sel-header[data-dragging="true"] { cursor: grabbing; }
-    .pisario-sel-header .pisario-drag-handle { font-size: 12px; }
-    .pisario-sel-header .pisario-icon-btn { width: 20px; height: 20px; font-size: 14px; }
-
-    .pisario-sel-header-brand { display: inline-flex; align-items: center; gap: 5px; min-width: 0; }
-    .pisario-sel-header-brand svg { width: 14px; height: 14px; display: block; flex: 0 0 auto; }
-
-    .pisario-sel-header .pisario-icon-btn:hover,
-    .pisario-sel-header .pisario-icon-btn:focus-visible { background: var(--bg); }
-
-    .pisario-sel-list {
-      position: relative;
-      max-height: 210px;
-      overflow-y: auto;
-      padding: 3px;
-      display: flex;
-      flex-direction: column;
-      gap: 1px;
-    }
-
-    .pisario-sel-item {
-      appearance: none;
-      width: 100%;
-      border: 1px solid transparent;
-      border-radius: 6px;
-      background: transparent;
-      color: var(--text);
-      padding: 4px 7px;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 8px;
-      text-align: left;
-      font-family: inherit;
-      font-size: 12px;
-      font-weight: 500;
-      line-height: 1.25;
-      cursor: pointer;
-    }
-
-    .pisario-sel-item > * { pointer-events: none; }
-
-    .pisario-sel-item:hover,
-    .pisario-sel-item:focus-visible,
-    .pisario-sel-item.is-active {
-      background: var(--accent-soft);
-      border-color: var(--accent);
-      color: var(--accent-on-soft);
-      outline: none;
-    }
-
-    .pisario-sel-item-main { display: inline-flex; align-items: center; gap: 5px; min-width: 0; flex: 1 1 auto; }
-    .pisario-sel-star { color: var(--warning); font-size: 11px; line-height: 1; flex: 0 0 auto; }
-    .pisario-sel-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-
-    .pisario-sel-item:hover .pisario-sel-star,
-    .pisario-sel-item:focus-visible .pisario-sel-star,
-    .pisario-sel-item.is-active .pisario-sel-star { color: var(--accent-on-soft); }
-
-    .pisario-sel-kbd {
-      flex: 0 0 auto;
-      padding: 0 4px;
-      border-radius: 4px;
-      border: 1px solid var(--border);
-      background: var(--bg-subtle);
-      color: var(--text-muted);
-      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-      font-size: 10px;
-      font-weight: 600;
-      line-height: 1.35;
-      white-space: nowrap;
-    }
-
-    .pisario-sel-item:hover .pisario-sel-kbd,
-    .pisario-sel-item:focus-visible .pisario-sel-kbd,
-    .pisario-sel-item.is-active .pisario-sel-kbd {
-      background: var(--bg);
-      border-color: var(--accent);
-      color: var(--accent-on-soft);
-    }
-
-    .pisario-sel-footer {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 6px;
-      padding: 3px 6px 3px 7px;
-      min-height: 26px;
-      border-top: 1px solid var(--border);
-      background: var(--bg-subtle);
-    }
-
-    .pisario-sel-mute-btn,
-    .pisario-sel-settings-btn {
-      appearance: none;
-      border: 1px solid transparent;
-      border-radius: 5px;
-      background: transparent;
-      color: var(--text-muted);
-      font-family: inherit;
-      font-size: 11px;
-      font-weight: 500;
-      line-height: 1.2;
-      cursor: pointer;
-    }
-
-    .pisario-sel-mute-btn { padding: 2px 5px; text-align: left; }
-
-    .pisario-sel-settings-btn {
-      width: 20px;
-      height: 20px;
-      padding: 0;
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      font-size: 12.5px;
-      flex: 0 0 auto;
-    }
-
-    .pisario-sel-mute-btn:hover,
-    .pisario-sel-mute-btn:focus-visible,
-    .pisario-sel-settings-btn:hover,
-    .pisario-sel-settings-btn:focus-visible {
-      background: var(--bg);
-      border-color: var(--border);
-      color: var(--text);
-      outline: none;
-    }
-
     @keyframes pisarioPulse {
       0%, 100% { transform: scale(0.85); opacity: 0.55; }
       50% { transform: scale(1.15); opacity: 1; }
@@ -722,5 +603,5 @@
       from { opacity: 0; transform: translateY(4px); }
       to { opacity: 1; transform: translateY(0); }
     }
-  `;
+  ` + (globalThis.PISARIO_OVERLAY_STYLES || "");
 })();

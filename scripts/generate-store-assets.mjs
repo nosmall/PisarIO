@@ -35,6 +35,8 @@ const PROMO_H = 280;
 
 const CONTENT_SCRIPT_FILES = [
   "src/ui-overlay-styles.js",
+  "src/selection-pill-styles.js",
+  "src/ui-overlay-interactions.js",
   "src/ui-overlay.js",
   "src/dom-helpers.js",
   "src/inline-replace.js",

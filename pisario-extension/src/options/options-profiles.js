@@ -1,9 +1,15 @@
 /**
  * Modul správy AI profilů, řazení Fallback řetězce, načítání modelů a testu spojení.
  */
-import { PROFILE_PRESETS } from "../core/defaults.js";
+import { PROFILE_PRESETS, REASONING_EFFORTS } from "../core/defaults.js";
+import {
+  bindRecommendedTemplateProfiles,
+  propagateOpenRouterCredentials
+} from "../core/config-schema.js";
 import { validateProfileBaseUrl } from "../core/domain-utils.js";
 import { createModelPicker } from "./model-picker.js";
+
+const VALID_REASONING_EFFORTS = new Set(Object.values(REASONING_EFFORTS));
 
 function createButton(label, className, onClick, { disabled = false, title = "" } = {}) {
   const btn = document.createElement("button");
@@ -33,6 +39,7 @@ export function createProfilesController({ getState, onSave, notify }) {
   const modelsStatusEl = document.getElementById("models-status");
   const connectSecInput = document.getElementById("profile-connect-sec");
   const ttfbSecInput = document.getElementById("profile-ttfb-sec");
+  const reasoningEffortSelect = document.getElementById("profile-reasoning-effort");
   const denyDataInput = document.getElementById("profile-deny-data");
   const enabledInput = document.getElementById("profile-enabled");
   const testBtn = document.getElementById("btn-test-profile");
@@ -42,6 +49,7 @@ export function createProfilesController({ getState, onSave, notify }) {
   let selectedProfileId = null;
   let isCreatingNew = false;
   let isDirty = false;
+  let autoEnableOnKeyPending = false;
 
   const modelPicker = createModelPicker({
     inputEl: modelInput,
@@ -95,6 +103,7 @@ export function createProfilesController({ getState, onSave, notify }) {
       model: modelInput.value.trim(),
       connectTimeoutMs: Math.round(connectSec * 1000),
       firstByteTimeoutMs: Math.round(ttfbSec * 1000),
+      reasoningEffort: reasoningEffortSelect?.value || REASONING_EFFORTS.DEFAULT,
       denyDataCollection: denyDataInput.checked,
       enabled: enabledInput.checked
     };
@@ -103,6 +112,8 @@ export function createProfilesController({ getState, onSave, notify }) {
   function populateEditor(profile, isNew = false) {
     isCreatingNew = isNew;
     isDirty = false;
+    autoEnableOnKeyPending =
+      !isNew && !String(profile.apiKey ?? "").trim() && profile.enabled === false;
     selectedProfileId = isNew ? null : profile.id;
     headingEl.textContent = isNew ? "Nový AI profil" : `Upravit profil: ${profile.name}`;
     idInput.value = isNew ? "" : profile.id;
@@ -114,9 +125,22 @@ export function createProfilesController({ getState, onSave, notify }) {
     modelInput.value = profile.model ?? "";
     connectSecInput.value = String((profile.connectTimeoutMs ?? 1500) / 1000);
     ttfbSecInput.value = String((profile.firstByteTimeoutMs ?? 8000) / 1000);
-    denyDataInput.checked = Boolean(profile.denyDataCollection);
+    const urlCheck = validateProfileBaseUrl(profile.baseUrl);
+    if (reasoningEffortSelect) {
+      const rawEffort =
+        typeof profile.reasoningEffort === "string"
+          ? profile.reasoningEffort.trim().toLowerCase()
+          : "";
+      const fallbackEffort = urlCheck.isOpenRouter
+        ? REASONING_EFFORTS.NONE
+        : REASONING_EFFORTS.DEFAULT;
+      reasoningEffortSelect.value = VALID_REASONING_EFFORTS.has(rawEffort)
+        ? rawEffort
+        : fallbackEffort;
+    }
+    denyDataInput.checked = profile.denyDataCollection !== false;
     enabledInput.checked = profile.enabled !== false;
-    const normalizedUrl = validateProfileBaseUrl(profile.baseUrl).normalizedUrl || "";
+    const normalizedUrl = urlCheck.normalizedUrl || "";
     if (!normalizedUrl || modelPicker.getSourceUrl() !== normalizedUrl) {
       modelsStatusEl.textContent = "";
       modelPicker.clear();
@@ -217,21 +241,10 @@ export function createProfilesController({ getState, onSave, notify }) {
       rank.textContent = index === 0 ? "#1 Primární" : `#${index + 1} Záložní`;
 
       const nameSpan = document.createElement("span");
+      nameSpan.className = "profile-item-name";
       nameSpan.textContent = profile.name;
+      nameSpan.title = profile.name;
       title.append(rank, nameSpan);
-
-      const urlInfo = validateProfileBaseUrl(profile.baseUrl);
-      if (urlInfo.ok && urlInfo.isLocalOrLan) {
-        const localBadge = document.createElement("span");
-        localBadge.className = "badge";
-        localBadge.textContent = "Lokální / LAN";
-        title.appendChild(localBadge);
-      } else if (urlInfo.ok && urlInfo.isOpenRouter) {
-        const orBadge = document.createElement("span");
-        orBadge.className = "badge";
-        orBadge.textContent = profile.denyDataCollection ? "OpenRouter • ZDR" : "OpenRouter";
-        title.appendChild(orBadge);
-      }
 
       const activeLabel = document.createElement("label");
       activeLabel.className = "checkbox-row";
@@ -247,9 +260,41 @@ export function createProfilesController({ getState, onSave, notify }) {
 
       top.append(title, activeLabel);
 
+      const metaRow = document.createElement("div");
+      metaRow.className = "profile-meta-row";
+
+      const urlInfo = validateProfileBaseUrl(profile.baseUrl);
+      if (urlInfo.ok && urlInfo.isLocalOrLan) {
+        const localBadge = document.createElement("span");
+        localBadge.className = "badge";
+        localBadge.textContent = "Lokální / LAN";
+        metaRow.appendChild(localBadge);
+      } else if (urlInfo.ok && urlInfo.isOpenRouter) {
+        const orBadge = document.createElement("span");
+        orBadge.className = "badge";
+        const rawEffort =
+          typeof profile.reasoningEffort === "string"
+            ? profile.reasoningEffort.trim().toLowerCase()
+            : "";
+        const effort = VALID_REASONING_EFFORTS.has(rawEffort)
+          ? rawEffort
+          : REASONING_EFFORTS.NONE;
+        const orParts = ["OpenRouter"];
+        if (profile.denyDataCollection) orParts.push("ZDR");
+        if (effort !== REASONING_EFFORTS.NONE) {
+          orParts.push("Thinking");
+          orBadge.title = `Skryté uvažování: ${effort}`;
+        }
+        orBadge.textContent = orParts.join(" • ");
+        metaRow.appendChild(orBadge);
+      }
+
       const meta = document.createElement("div");
       meta.className = "list-item-meta";
-      meta.textContent = `${profile.model || "(model nevyplněn)"} • ${profile.baseUrl || "(URL nevyplněno)"}`;
+      const metaText = `${profile.model || "(model nevyplněn)"} • ${profile.baseUrl || "(URL nevyplněno)"}`;
+      meta.textContent = metaText;
+      meta.title = metaText;
+      metaRow.appendChild(meta);
 
       const actions = document.createElement("div");
       actions.className = "list-item-actions";
@@ -278,7 +323,7 @@ export function createProfilesController({ getState, onSave, notify }) {
       );
 
       actions.append(moveGroup, editGroup);
-      item.append(top, meta, actions);
+      item.append(top, metaRow, actions);
       listEl.appendChild(item);
     });
   }
@@ -290,6 +335,8 @@ export function createProfilesController({ getState, onSave, notify }) {
         ...PROFILE_PRESETS.ollama,
         name: "Nový AI profil",
         apiKey: "",
+        reasoningEffort: PROFILE_PRESETS.ollama.reasoningEffort ?? REASONING_EFFORTS.DEFAULT,
+        denyDataCollection: true,
         enabled: true
       },
       true
@@ -309,6 +356,9 @@ export function createProfilesController({ getState, onSave, notify }) {
       modelInput.value = preset.model;
       connectSecInput.value = String(preset.connectTimeoutMs / 1000);
       ttfbSecInput.value = String(preset.firstByteTimeoutMs / 1000);
+      if (reasoningEffortSelect) {
+        reasoningEffortSelect.value = preset.reasoningEffort ?? REASONING_EFFORTS.DEFAULT;
+      }
       denyDataInput.checked = preset.denyDataCollection;
       isDirty = true;
       modelsStatusEl.textContent = "";
@@ -331,7 +381,13 @@ export function createProfilesController({ getState, onSave, notify }) {
     }
     updateSecurityWarning();
   });
-  apiKeyInput.addEventListener("input", updateSecurityWarning);
+  apiKeyInput.addEventListener("input", () => {
+    if (autoEnableOnKeyPending && apiKeyInput.value.trim()) {
+      enabledInput.checked = true;
+      autoEnableOnKeyPending = false;
+    }
+    updateSecurityWarning();
+  });
   formEl.addEventListener("input", () => {
     isDirty = true;
   });
@@ -433,18 +489,32 @@ export function createProfilesController({ getState, onSave, notify }) {
     }
 
     const settings = getState();
-    const isExisting = settings.profiles.some((p) => p.id === draft.id);
-    const profiles = isExisting
-      ? settings.profiles.map((p) => (p.id === draft.id ? { ...draft, baseUrl: urlCheck.normalizedUrl } : p))
-      : [...settings.profiles, { ...draft, baseUrl: urlCheck.normalizedUrl }];
-    const fallbackChain = isExisting
+    const previousProfile = settings.profiles.find((p) => p.id === draft.id);
+    const savedDraft = { ...draft, baseUrl: urlCheck.normalizedUrl };
+    const propRes = propagateOpenRouterCredentials(settings.profiles, savedDraft, {
+      previousApiKey: previousProfile?.apiKey ?? ""
+    });
+    const templates =
+      propRes.propagatedCount > 0 || propRes.autoActivatedIds.length > 0
+        ? bindRecommendedTemplateProfiles(settings.templates, propRes.profiles).templates
+        : settings.templates;
+    const fallbackChain = previousProfile
       ? settings.fallbackChain
       : [...settings.fallbackChain, draft.id];
+    const message =
+      propRes.propagatedCount > 0 && propRes.autoActivatedIds.length >= 2
+        ? "OpenRouter API klíč uložen a oba OpenRouter profily (Chytrý + Rychlý) byly aktivovány."
+        : propRes.propagatedCount > 0
+          ? "OpenRouter API klíč uložen a propsán do propojených OpenRouter profilů."
+          : "AI profil uložen.";
 
     selectedProfileId = draft.id;
-    await onSave({ ...settings, profiles, fallbackChain }, "AI profil uložen.");
+    await onSave(
+      { ...settings, profiles: propRes.profiles, fallbackChain, templates },
+      message
+    );
     populateEditor(
-      getState().profiles.find((p) => p.id === selectedProfileId) ?? draft,
+      getState().profiles.find((p) => p.id === selectedProfileId) ?? savedDraft,
       false
     );
   });

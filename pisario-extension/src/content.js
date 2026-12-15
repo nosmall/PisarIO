@@ -341,13 +341,19 @@
     return dom.copyTextSafe(value);
   }
 
+  function formatUsageToastSuffix(usageSummary) {
+    const label = typeof usageSummary?.label === "string" ? usageSummary.label.trim() : "";
+    return label ? ` • ${label}` : "";
+  }
+
   function showInlineAppliedToast(payload) {
     const suffix = payload.usedFallback
       ? ` (záložní profil: ${payload.profileName})`
       : "";
+    const usageSuffix = formatUsageToastSuffix(payload.usageSummary);
     overlay.showToast({
       variant: "success",
-      message: `Přeloženo ve stránce – kliknutím vrátíš originál${suffix}`
+      message: `Přeloženo ve stránce – kliknutím vrátíš originál${suffix}${usageSuffix}`
     });
   }
 
@@ -365,6 +371,7 @@
       overlay,
       profileName: payload.profileName,
       usedFallback: payload.usedFallback,
+      usageSummary: payload.usageSummary || null,
       outputFormat,
       onCopy: (text, format) => copyFormattedResult(text, format || outputFormat),
       onOpenPopover: (entry) => {
@@ -380,6 +387,7 @@
             result: entry.resultText,
             profileName: entry.profileName,
             usedFallback: entry.usedFallback,
+            usageSummary: entry.usageSummary || null,
             outputFormat: entry.outputFormat || outputFormat
           }
         );
@@ -414,13 +422,22 @@
             usedFallback:
               typeof meta?.usedFallback === "boolean"
                 ? meta.usedFallback
-                : payload.usedFallback
+                : payload.usedFallback,
+            usageSummary:
+              meta && "usageSummary" in meta
+                ? meta.usageSummary || null
+                : payload.usageSummary || null,
+            googleTranslateUrl:
+              typeof meta?.googleTranslateUrl === "string"
+                ? meta.googleTranslateUrl
+                : payload.googleTranslateUrl || ""
           };
 
           if (typeof ctx.inlineUpdater === "function") {
             const updated = ctx.inlineUpdater(currentText, {
               profileName: nextPayload.profileName,
               usedFallback: nextPayload.usedFallback,
+              usageSummary: nextPayload.usageSummary,
               outputFormat: nextFormat
             });
             if (updated) {
@@ -445,6 +462,8 @@
       availableTemplates: payload.availableTemplates,
       profileName: payload.profileName,
       usedFallback: payload.usedFallback,
+      usageSummary: payload.usageSummary || null,
+      googleTranslateUrl: payload.googleTranslateUrl || "",
       resultText: payload.result,
       outputFormat: initialFormat,
       onCopy: (text, format) => copyFormattedResult(text, format || initialFormat),
@@ -506,12 +525,13 @@
       const suffix = payload.usedFallback
         ? ` (záložní profil: ${payload.profileName})`
         : "";
+      const usageSuffix = formatUsageToastSuffix(payload.usageSummary);
       overlay.showToast({
         variant: "info",
         message:
           outputFormat === "rich"
-            ? `Zkopírováno s formátováním do schránky – vlož přes Ctrl+V${suffix}`
-            : `Zkopírováno do schránky – vlož přes Ctrl+V${suffix}`
+            ? `Zkopírováno s formátováním do schránky – vlož přes Ctrl+V${suffix}${usageSuffix}`
+            : `Zkopírováno do schránky – vlož přes Ctrl+V${suffix}${usageSuffix}`
       });
       return;
     }
@@ -575,6 +595,52 @@
       void applyResult(message);
       sendResponse({ ok: true });
       return false;
+    }
+
+    if (message.type === "PISARIO_CHROME_LOCAL_TRANSLATE") {
+      const runner = globalThis.PisarChromeLocalTranslator;
+      if (!runner || typeof runner.translateText !== "function") {
+        sendResponse({
+          ok: false,
+          unavailable: true,
+          code: "CHROME_TRANSLATOR_UNAVAILABLE",
+          error: "Lokální překladač Chromu není v tomto rámu dostupný."
+        });
+        return false;
+      }
+      void Promise.resolve()
+        .then(() =>
+          runner.translateText({
+            text: message.text,
+            sourceLang: message.sourceLang,
+            targetLang: message.targetLang,
+            timeoutMs: message.timeoutMs
+          })
+        )
+        .then((res) => {
+          sendResponse(
+            res && typeof res === "object"
+              ? res
+              : {
+                  ok: false,
+                  unavailable: true,
+                  code: "CHROME_TRANSLATOR_UNAVAILABLE",
+                  error: "Lokální překladač Chromu vrátil neplatnou odpověď."
+                }
+          );
+        })
+        .catch((err) => {
+          sendResponse({
+            ok: false,
+            unavailable: true,
+            code: "CHROME_TRANSLATOR_UNAVAILABLE",
+            error:
+              err instanceof Error && err.message
+                ? err.message
+                : "Lokální překladač Chromu není v tomto rámu dostupný."
+          });
+        });
+      return true;
     }
 
     if (message.type === "PISARIO_SHOW_ERROR") {

@@ -2,9 +2,9 @@
  * OpenAI-kompatibilní HTTP/SSE klient s dvoustupňovým timeoutem (connect -> first-byte),
  * podporou okamžitého zrušení (AbortSignal) a automatickým Fallback řetězcem.
  */
-import { LIMITS, OPENROUTER_HEADERS } from "./core/defaults.js";
+import { LIMITS, OPENROUTER_HEADERS, REASONING_EFFORTS } from "./core/defaults.js";
 import { resolveEffectiveOutputFormat } from "./core/config-schema.js";
-import { validateProfileBaseUrl } from "./core/domain-utils.js";
+import { isOpenRouterUrl, validateProfileBaseUrl } from "./core/domain-utils.js";
 import { buildMessages, cleanModelOutput } from "./core/prompt-guard.js";
 import {
   extractFinishReason,
@@ -25,6 +25,11 @@ const ABORT_REASON = Object.freeze({
   TOTAL_TIMEOUT: "TOTAL_TIMEOUT"
 });
 
+const VALID_REASONING_EFFORTS = new Set(Object.values(REASONING_EFFORTS));
+const STREAM_OPTIONS_ERROR_RE = /stream_options|include_usage/i;
+const REASONING_ERROR_RE = /reasoning|thinking|effort/i;
+const MAX_PARAM_FALLBACK_RETRIES = 3;
+
 export class PisarClientError extends Error {
   constructor(message, { code = "AI_ERROR", retryable = true, failures = [] } = {}) {
     super(message);
@@ -43,6 +48,51 @@ export function resolveProviderKind(urlInfo) {
     return "local";
   }
   return "cloud";
+}
+
+/**
+ * Určí efektivní úroveň skrytého uvažování (`reasoningEffort`) pro daný AI profil.
+ * Pro OpenRouter bez platné hodnoty automaticky volí `none`, pro ostatní endpointy `default`.
+ */
+export function resolveProfileReasoningEffort(profile, urlInfo) {
+  const raw =
+    typeof profile?.reasoningEffort === "string"
+      ? profile.reasoningEffort.trim().toLowerCase()
+      : "";
+  if (VALID_REASONING_EFFORTS.has(raw)) {
+    return raw;
+  }
+  const isOpenRouter =
+    typeof urlInfo?.isOpenRouter === "boolean"
+      ? urlInfo.isOpenRouter
+      : isOpenRouterUrl(profile?.baseUrl);
+  return isOpenRouter ? REASONING_EFFORTS.NONE : REASONING_EFFORTS.DEFAULT;
+}
+
+/**
+ * Doplní do těla chat/completions dotazu pole pro řízení skrytého uvažování.
+ * Při `default` nic nepřidává; pro OpenRouter používá `reasoning: { effort }`,
+ * pro ostatní OpenAI-kompatibilní servery `reasoning_effort`.
+ */
+export function applyReasoningFields(body, effort, urlInfo) {
+  if (!body || typeof body !== "object") {
+    return body;
+  }
+  const normalized =
+    typeof effort === "string" ? effort.trim().toLowerCase() : "";
+  if (
+    !normalized ||
+    normalized === REASONING_EFFORTS.DEFAULT ||
+    !VALID_REASONING_EFFORTS.has(normalized)
+  ) {
+    return body;
+  }
+  if (urlInfo?.isOpenRouter) {
+    body.reasoning = { effort: normalized };
+  } else {
+    body.reasoning_effort = normalized;
+  }
+  return body;
 }
 
 /**
@@ -239,10 +289,12 @@ export async function callProfileCompletion(
 
   const startedAt = Date.now();
   const providerKind = resolveProviderKind(urlInfo);
-  const sendCompletionRequest = (includeStreamOptions) => {
-    const body = includeStreamOptions
-      ? { ...baseRequestBody, stream_options: { include_usage: true } }
-      : baseRequestBody;
+  const sendCompletionRequest = (includeStreamOptions, reasoningEffort) => {
+    const body = { ...baseRequestBody };
+    if (includeStreamOptions) {
+      body.stream_options = { include_usage: true };
+    }
+    applyReasoningFields(body, reasoningEffort, urlInfo);
     return fetchImpl(`${urlInfo.normalizedUrl}/chat/completions`, {
       method: "POST",
       headers: buildRequestHeaders(profile, urlInfo),
@@ -259,38 +311,49 @@ export async function callProfileCompletion(
       () => triggerAbort(ABORT_REASON.TOTAL_TIMEOUT),
       LIMITS.MAX_TOTAL_REQUEST_MS
     );
-    connectTimer = setTimeout(
-      () => triggerAbort(ABORT_REASON.CONNECT_TIMEOUT),
-      connectTimeoutMs
-    );
 
     // OpenRouter vrací usage i cost automaticky; u ostatních OpenAI-kompatibilních serverů žádáme include_usage
-    const requestedStreamOptions = !urlInfo.isOpenRouter;
-    let response = await sendCompletionRequest(requestedStreamOptions);
+    let includeStreamOptions = !urlInfo.isOpenRouter;
+    let activeReasoningEffort = resolveProfileReasoningEffort(profile, urlInfo);
+    let response = null;
 
-    clearTimeout(connectTimer);
+    for (let attempt = 0; attempt <= MAX_PARAM_FALLBACK_RETRIES; attempt += 1) {
+      connectTimer = setTimeout(
+        () => triggerAbort(ABORT_REASON.CONNECT_TIMEOUT),
+        connectTimeoutMs
+      );
+      response = await sendCompletionRequest(includeStreamOptions, activeReasoningEffort);
+      clearTimeout(connectTimer);
+      connectTimer = null;
 
-    if (!response.ok) {
+      if (response.ok) {
+        break;
+      }
+
       const snippet = await readErrorSnippet(response);
-      // Bezpečný fallback pro starší/nestandardní proxy servery odmítající stream_options
-      if (
-        requestedStreamOptions &&
-        (response.status === 400 || response.status === 422) &&
-        /stream_options|include_usage/i.test(snippet)
-      ) {
-        connectTimer = setTimeout(
-          () => triggerAbort(ABORT_REASON.CONNECT_TIMEOUT),
-          connectTimeoutMs
-        );
-        response = await sendCompletionRequest(false);
-        clearTimeout(connectTimer);
-        if (!response.ok) {
-          const retrySnippet = await readErrorSnippet(response);
-          throw new PisarClientError(mapHttpError(response.status, retrySnippet, urlInfo), {
-            code: `HTTP_${response.status}`
-          });
+      const isParamError = response.status === 400 || response.status === 422;
+      let shouldRetry = false;
+
+      if (isParamError && attempt < MAX_PARAM_FALLBACK_RETRIES) {
+        // Bezpečný fallback pro starší/nestandardní proxy servery odmítající stream_options
+        if (includeStreamOptions && STREAM_OPTIONS_ERROR_RE.test(snippet)) {
+          includeStreamOptions = false;
+          shouldRetry = true;
         }
-      } else {
+        // Bezpečný fallback při odmítnutí parametru reasoning / thinking (none -> minimal -> default)
+        if (
+          activeReasoningEffort !== REASONING_EFFORTS.DEFAULT &&
+          REASONING_ERROR_RE.test(snippet)
+        ) {
+          activeReasoningEffort =
+            activeReasoningEffort === REASONING_EFFORTS.NONE
+              ? REASONING_EFFORTS.MINIMAL
+              : REASONING_EFFORTS.DEFAULT;
+          shouldRetry = true;
+        }
+      }
+
+      if (!shouldRetry) {
         throw new PisarClientError(mapHttpError(response.status, snippet, urlInfo), {
           code: `HTTP_${response.status}`
         });

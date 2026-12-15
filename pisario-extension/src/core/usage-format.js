@@ -5,6 +5,7 @@
 import { SUPPORTED_CURRENCIES } from "./defaults.js";
 import {
   convertUsdAmount,
+  formatFxRateBadge,
   getUnitRateFromUsd,
   normalizeCurrency,
   normalizeFxRates
@@ -144,10 +145,151 @@ export function getProviderKindLabel(kind) {
   if (kind === "local") {
     return "Lokální / LAN";
   }
+  if (kind === "translator") {
+    return "Překladač (bez AI)";
+  }
   if (kind === "mixed") {
     return "Více zdrojů";
   }
   return "Cloud API";
+}
+
+/**
+ * Sestaví kompaktní shrnutí ceny, tokenů a odezvy ("Nerd stats") pro zobrazení
+ * v čtecí bublině, inline mini-liště a krátkých toastech na stránce.
+ */
+export function formatOverlayUsageSummary(completion, options = {}) {
+  if (!completion || typeof completion !== "object") {
+    return null;
+  }
+
+  const opts = options && typeof options === "object" ? options : {};
+  const target = normalizeCurrency(opts.currency ?? SUPPORTED_CURRENCIES.USD);
+  const normalizedRates = normalizeFxRates(opts.rates ?? null);
+
+  const providerKind =
+    typeof completion.providerKind === "string"
+      ? completion.providerKind.trim().toLowerCase()
+      : "";
+  const model = typeof completion.model === "string" ? completion.model.trim() : "";
+
+  const safeLatencyMs = toSafeInt(completion.latencyMs);
+  const latencyText = safeLatencyMs > 0 ? formatLatencyMs(safeLatencyMs) : "";
+
+  const rawUsage =
+    completion.usage &&
+    typeof completion.usage === "object" &&
+    !Array.isArray(completion.usage)
+      ? completion.usage
+      : null;
+
+  let costText = "";
+  let tokensText = "";
+  let knownCostUsd = null;
+  let promptTokens = 0;
+  let completionTokens = 0;
+  let totalTokens = 0;
+  let reasoningTokens = 0;
+  let cachedTokens = 0;
+
+  if (providerKind === "translator") {
+    if (!latencyText) {
+      return null;
+    }
+  } else {
+    if (rawUsage) {
+      promptTokens = toSafeInt(rawUsage.promptTokens);
+      completionTokens = toSafeInt(rawUsage.completionTokens);
+      totalTokens = Math.max(
+        toSafeInt(rawUsage.totalTokens),
+        promptTokens + completionTokens
+      );
+      reasoningTokens = toSafeInt(rawUsage.reasoningTokens);
+      cachedTokens = toSafeInt(rawUsage.cachedTokens);
+      if (totalTokens > 0) {
+        tokensText = `${formatTokenCount(totalTokens)} tok`;
+      }
+    }
+
+    const hasValidCost =
+      rawUsage &&
+      typeof rawUsage.costUsd === "number" &&
+      Number.isFinite(rawUsage.costUsd) &&
+      rawUsage.costUsd >= 0;
+
+    if (providerKind === "local") {
+      if (hasValidCost && rawUsage.costUsd > 0) {
+        knownCostUsd = rawUsage.costUsd;
+        costText = formatDisplayCost(knownCostUsd, {
+          currency: target,
+          rates: normalizedRates,
+          hasKnownCost: true
+        });
+      } else {
+        costText = "Zdarma";
+      }
+    } else if (hasValidCost) {
+      knownCostUsd = rawUsage.costUsd;
+      costText = formatDisplayCost(knownCostUsd, {
+        currency: target,
+        rates: normalizedRates,
+        hasKnownCost: true
+      });
+    }
+  }
+
+  const label = [costText, tokensText, latencyText].filter(Boolean).join(" · ");
+  if (!label) {
+    return null;
+  }
+
+  const tooltipLines = [];
+  if (model) {
+    tooltipLines.push(`Model: ${model}`);
+  }
+  if (providerKind !== "translator" && rawUsage && totalTokens > 0) {
+    const tokenParts = [
+      `vstup ${formatTokenCount(promptTokens)}`,
+      `výstup ${formatTokenCount(completionTokens)}`
+    ];
+    if (reasoningTokens > 0) {
+      tokenParts.push(`reasoning ${formatTokenCount(reasoningTokens)}`);
+    }
+    if (cachedTokens > 0) {
+      tokenParts.push(`cache ${formatTokenCount(cachedTokens)}`);
+    }
+    tooltipLines.push(`Tokeny: ${formatTokenCount(totalTokens)} (${tokenParts.join(" • ")})`);
+  }
+
+  if (knownCostUsd !== null) {
+    const fxBadge =
+      target !== SUPPORTED_CURRENCIES.USD && normalizedRates
+        ? formatFxRateBadge(target, normalizedRates)
+        : null;
+    if (fxBadge) {
+      tooltipLines.push(
+        `Cena: ${costText} (API: ${formatUsdCost(knownCostUsd, { hasKnownCost: true })} • ${fxBadge.shortLabel})`
+      );
+    } else {
+      tooltipLines.push(`Cena: ${costText}`);
+    }
+  } else if (providerKind === "local") {
+    tooltipLines.push("Cena: Zdarma (lokální / LAN)");
+  } else if (providerKind === "translator") {
+    tooltipLines.push("Cena: Zdarma (překladač bez AI)");
+  }
+
+  if (latencyText) {
+    tooltipLines.push(`Odezva: ${latencyText}`);
+  }
+
+  return {
+    label,
+    tooltip: tooltipLines.join("\n"),
+    costText,
+    tokensText,
+    latencyText
+  };
 }
 
 function escapeCsvCell(value) {

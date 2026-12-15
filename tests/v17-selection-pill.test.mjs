@@ -252,7 +252,7 @@ describe("v1.7 background-content-sync.js – buildSanitizedPillIndex()", () => 
   it("generuje přesný sanitizovaný index aktivních šablon, výchozí zkratky a domén bez apiKey a profiles", () => {
     const settings = cloneDefaultSettings();
     settings.selectionPillMode = SELECTION_PILL_MODES.EDITABLE;
-    settings.defaultTemplateId = "fix-grammar-cz";
+    settings.defaultTemplateId = "writing-assistant";
     settings.profiles[1].apiKey = "sk-or-v1-PILL-INDEX-SECRET-MUST-NOT-LEAK";
     settings.domainBlacklist = ["vault.bitwarden.com", "bank.example"];
     settings.pillHiddenDomains = ["notion.so", "*.medium.com"];
@@ -269,23 +269,25 @@ describe("v1.7 background-content-sync.js – buildSanitizedPillIndex()", () => 
     assert.equal(index.mode, "editable");
     assert.deepEqual(index.domainBlacklist, ["vault.bitwarden.com", "bank.example"]);
     assert.deepEqual(index.pillHiddenDomains, ["notion.so", "*.medium.com"]);
+    assert.equal(index.templates.length, 3);
     assert.equal(index.templates.some((t) => t.id === "shorten-clear"), false);
+    assert.equal(index.templates.some((t) => t.id === "format-structured"), false);
 
-    assert.deepEqual(index.templates.find((t) => t.id === "fix-grammar-cz"), {
-      id: "fix-grammar-cz",
-      title: "Opravit češtinu a pravopis",
+    assert.deepEqual(index.templates.find((t) => t.id === "writing-assistant"), {
+      id: "writing-assistant",
+      title: "Psaní – úprava a doplnění",
       shortcut: "Alt+Q",
       isDefault: true
     });
     assert.deepEqual(index.templates.find((t) => t.id === "translate-smart-cz-en"), {
       id: "translate-smart-cz-en",
-      title: "Přeložit (CZ ↔ EN)",
+      title: "Přeložit CZ ↔ EN (AI)",
       shortcut: "Alt+C+C",
       isDefault: false
     });
 
     const customNative = buildSanitizedPillIndex(settings, "Alt+Shift+Q");
-    assert.equal(customNative.templates.find((t) => t.id === "fix-grammar-cz")?.shortcut, "Alt+Shift+Q");
+    assert.equal(customNative.templates.find((t) => t.id === "writing-assistant")?.shortcut, "Alt+Shift+Q");
 
     const serialized = JSON.stringify(index);
     assert.equal(serialized.includes("apiKey"), false);
@@ -668,12 +670,12 @@ describe(
         })()`
       );
 
-      // Průvodce nastavením: krok 4 (#wizard-selection-pill-mode) a krok 5 (souhrn) + nulový přetek
+      // Průvodce nastavením: krok 3 (Šablony), krok 4 (Souhrn), krok 5 (Sync & Záloha) + nulový přetek
       await extSession.setViewportAndTheme({ width: 1280, height: 900, colorScheme: "light" });
-      const step4Initial = await extSession.evalJson(`(async () => {
+      const step3Initial = await extSession.evalJson(`(async () => {
         document.getElementById("btn-open-wizard").click();
         await new Promise((r) => setTimeout(r, 60));
-        document.querySelector('.wizard-step-item[data-step="4"] .wizard-step-btn').click();
+        document.querySelector('.wizard-step-item[data-step="3"] .wizard-step-btn').click();
         await new Promise((r) => setTimeout(r, 50));
         const sel = document.getElementById("wizard-selection-pill-mode");
         const initial = sel?.value || "";
@@ -681,27 +683,39 @@ describe(
         sel.dispatchEvent(new Event("change", { bubbles: true }));
         return initial;
       })()`);
-      assert.equal(step4Initial, "editable");
+      assert.equal(step3Initial, "editable");
 
       const wizProbe = `(() => {
         const dialog = document.querySelector(".wizard-dialog");
         const body = document.querySelector(".wizard-body");
-        return {
-          doc: document.documentElement.scrollWidth - window.innerWidth,
-          dialog: dialog ? dialog.scrollWidth - dialog.clientWidth : -1,
-          body: body ? body.scrollWidth - body.clientWidth : -1
-        };
+        return { doc: document.documentElement.scrollWidth - window.innerWidth, dialog: dialog ? dialog.scrollWidth - dialog.clientWidth : -1, body: body ? body.scrollWidth - body.clientWidth : -1 };
       })()`;
-      await checkOverflowMatrix("Průvodce krok 4", wizProbe);
+      await checkOverflowMatrix("Průvodce krok 3", wizProbe);
 
       await extSession.setViewportAndTheme({ width: 1280, height: 900, colorScheme: "light" });
-      const step5Text = await extSession.evalJson(`(async () => {
+      const step4Text = await extSession.evalJson(`(async () => {
         document.getElementById("wizard-btn-next").click();
         await new Promise((r) => setTimeout(r, 120));
         return document.querySelector(".wizard-summary-grid")?.textContent || "";
       })()`);
-      assert.match(step5Text, /Plovoucí ikona/);
-      assert.match(step5Text, /statický text/i);
+      assert.match(step4Text, /Plovoucí ikona/);
+      assert.match(step4Text, /statický text/i);
+      await checkOverflowMatrix("Průvodce krok 4", wizProbe);
+
+      await extSession.setViewportAndTheme({ width: 1280, height: 900, colorScheme: "light" });
+      const step5Check = await extSession.evalJson(`(async () => {
+        document.getElementById("wizard-btn-next").click();
+        await new Promise((r) => setTimeout(r, 100));
+        return {
+          title: document.getElementById("wizard-title")?.textContent || "",
+          hasSyncToggle: Boolean(document.getElementById("wizard-sync-toggle")),
+          hasVaultPass: Boolean(document.getElementById("wizard-vault-pass")),
+          hasExportPass: Boolean(document.getElementById("wizard-export-pass")),
+          hasFinishBtn: Boolean(document.getElementById("wizard-btn-finish"))
+        };
+      })()`);
+      assert.match(step5Check.title, /Krok 5 z 5.*Sync & Záloha/);
+      assert.equal(step5Check.hasSyncToggle && step5Check.hasVaultPass && step5Check.hasExportPass && step5Check.hasFinishBtn, true);
       await checkOverflowMatrix("Průvodce krok 5", wizProbe);
 
       const finalPill = await extSession.evalJson(`(async () => {

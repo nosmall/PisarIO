@@ -247,18 +247,41 @@
     return new Promise((resolve) => requestAnimationFrame(() => resolve()));
   }
 
-  function showCompletionToast(overlay, { usedFallback, profileName, unchanged = false }) {
+  function getUsageLabel(usageSummary) {
+    return typeof usageSummary?.label === "string" ? usageSummary.label.trim() : "";
+  }
+
+  function appendUsageSuffix(message, usageSummary) {
+    const metricsLabel = getUsageLabel(usageSummary);
+    return metricsLabel ? `${message} • ${metricsLabel}` : message;
+  }
+
+  function showCompletionToast(
+    overlay,
+    { usedFallback, profileName, unchanged = false, usageSummary = null }
+  ) {
+    const metricsLabel = getUsageLabel(usageSummary);
+    const profilePrefix = profileName ? `${profileName} · ` : "";
     if (usedFallback) {
+      const base = unchanged
+        ? `Text je v pořádku (záložní profil: ${profileName})`
+        : `Upraveno (záložní profil: ${profileName})`;
       overlay.showToast({
         variant: "success",
-        message: unchanged
-          ? `Text je v pořádku (záložní profil: ${profileName})`
-          : `Upraveno (záložní profil: ${profileName})`
+        message: metricsLabel ? `${base} · ${metricsLabel}` : base
       });
     } else if (unchanged) {
       overlay.showToast({
         variant: "info",
-        message: "Text je již v pořádku (beze změn)."
+        message: metricsLabel
+          ? `Text je již v pořádku (beze změn) • ${profilePrefix}${metricsLabel}`
+          : "Text je již v pořádku (beze změn)."
+      });
+    } else if (metricsLabel) {
+      overlay.showToast({
+        variant: "info",
+        durationMs: 3000,
+        message: `Upraveno • ${profilePrefix}${metricsLabel}`
       });
     }
   }
@@ -266,6 +289,7 @@
   async function applyToInputControl(overlay, ctx, payload) {
     const { element, originalFullValue, mode } = ctx;
     const { result, usedFallback, profileName, outputFormat = "plain" } = payload;
+    const usageSummary = payload.usageSummary || null;
     const richFormat = globalThis.PisarRichFormat || null;
     const useRichPlain =
       outputFormat === "rich" &&
@@ -283,7 +307,10 @@
       await copyTextSafe(textToInsert, copyOpts);
       overlay.showToast({
         variant: "info",
-        message: "Text v poli se mezitím změnil – výsledek zkopírován do schránky (Ctrl+V)."
+        message: appendUsageSuffix(
+          "Text v poli se mezitím změnil – výsledek zkopírován do schránky (Ctrl+V).",
+          usageSummary
+        )
       });
       return;
     }
@@ -294,7 +321,7 @@
       originalFullValue.slice(0, start) + textToInsert + originalFullValue.slice(end);
 
     if (expectedValue === originalFullValue) {
-      showCompletionToast(overlay, { usedFallback, profileName, unchanged: true });
+      showCompletionToast(overlay, { usedFallback, profileName, unchanged: true, usageSummary });
       return;
     }
 
@@ -325,12 +352,12 @@
       await copyTextSafe(textToInsert, copyOpts);
       overlay.showToast({
         variant: "info",
-        message: "Zkopírováno do schránky – vlož přes Ctrl+V"
+        message: appendUsageSuffix("Zkopírováno do schránky – vlož přes Ctrl+V", usageSummary)
       });
       return;
     }
 
-    showCompletionToast(overlay, { usedFallback, profileName });
+    showCompletionToast(overlay, { usedFallback, profileName, usageSummary });
   }
 
   function dispatchSyntheticRichPaste(host, safeHtml, plainText) {
@@ -356,6 +383,7 @@
   async function applyToContentEditable(overlay, ctx, payload) {
     const { host, originalHostText, originalText, mode } = ctx;
     const { result, usedFallback, profileName, outputFormat = "plain" } = payload;
+    const usageSummary = payload.usageSummary || null;
     const richFormat = globalThis.PisarRichFormat || null;
     const useRich =
       outputFormat === "rich" &&
@@ -375,15 +403,21 @@
       useRich
         ? copyTextSafe(plainText, { html: safeHtml, richSource: result })
         : copyTextSafe(result);
-    const clipboardToastMessage = useRich
-      ? "Zkopírováno s formátováním do schránky – vlož přes Ctrl+V"
-      : "Zkopírováno do schránky – vlož přes Ctrl+V";
+    const clipboardToastMessage = appendUsageSuffix(
+      useRich
+        ? "Zkopírováno s formátováním do schránky – vlož přes Ctrl+V"
+        : "Zkopírováno do schránky – vlož přes Ctrl+V",
+      usageSummary
+    );
 
     if (!host.isConnected || host.innerText !== originalHostText) {
       await copyFallback();
       overlay.showToast({
         variant: "info",
-        message: "Text v poli se mezitím změnil – výsledek zkopírován do schránky (Ctrl+V)."
+        message: appendUsageSuffix(
+          "Text v poli se mezitím změnil – výsledek zkopírován do schránky (Ctrl+V).",
+          usageSummary
+        )
       });
       return;
     }
@@ -392,7 +426,7 @@
       ? !hasRich && plainText.trim() === originalText.trim()
       : String(result ?? "").trim() === originalText.trim();
     if (isUnchanged) {
-      showCompletionToast(overlay, { usedFallback, profileName, unchanged: true });
+      showCompletionToast(overlay, { usedFallback, profileName, unchanged: true, usageSummary });
       return;
     }
 
@@ -444,7 +478,7 @@
         return;
       }
 
-      showCompletionToast(overlay, { usedFallback, profileName });
+      showCompletionToast(overlay, { usedFallback, profileName, usageSummary });
       return;
     }
 
@@ -462,7 +496,7 @@
       return;
     }
 
-    showCompletionToast(overlay, { usedFallback, profileName });
+    showCompletionToast(overlay, { usedFallback, profileName, usageSummary });
   }
 
   globalThis.PisarDomHelpers = Object.freeze({

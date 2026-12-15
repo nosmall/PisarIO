@@ -134,26 +134,18 @@ describe("defaults.js – v1.2 konstanty, chytrý překlad CZ ↔ EN a výchozí
     assert.equal(LIMITS.MAX_WIZARD_SANDBOX_CHARS, 2000);
   });
 
-  it("obsahuje šablonu translate-smart-cz-en před translate-to-cz a všechny šablony mají shortcut + readonlyMode", () => {
+  it("obsahuje šablonu translate-smart-cz-en a všechny šablony mají shortcut + readonlyMode", () => {
     const smartIdx = DEFAULT_TEMPLATES.findIndex((t) => t.id === "translate-smart-cz-en");
-    const czIdx = DEFAULT_TEMPLATES.findIndex((t) => t.id === "translate-to-cz");
-    const enIdx = DEFAULT_TEMPLATES.findIndex((t) => t.id === "translate-to-en");
 
     assert.ok(smartIdx >= 0, "Chybí výchozí šablona translate-smart-cz-en");
-    assert.ok(czIdx > smartIdx, "translate-smart-cz-en musí být před translate-to-cz");
-    assert.ok(enIdx > czIdx);
 
     const smart = DEFAULT_TEMPLATES[smartIdx];
-    assert.equal(smart.title, "Přeložit (CZ ↔ EN)");
+    assert.equal(smart.title, "Přeložit CZ ↔ EN (AI)");
+    assert.equal(smart.profileId, "openrouter-gemini-3-5-flash-lite");
     assert.match(smart.instruction, /česky|slovensky/i);
     assert.match(smart.instruction, /angličtin/i);
     assert.match(smart.instruction, /stylisticky/i);
     assert.match(smart.instruction, /gramaticky/i);
-
-    assert.match(DEFAULT_TEMPLATES[czIdx].instruction, /stylisticky/i);
-    assert.match(DEFAULT_TEMPLATES[czIdx].instruction, /gramaticky/i);
-    assert.match(DEFAULT_TEMPLATES[enIdx].instruction, /stylisticky/i);
-    assert.match(DEFAULT_TEMPLATES[enIdx].instruction, /gramaticky/i);
 
     for (const tpl of DEFAULT_TEMPLATES) {
       assert.equal(tpl.shortcut, "");
@@ -528,15 +520,18 @@ describe("storage.js – onboarding a nedestruktivní addMissingDefaultTemplates
 });
 
 describe("manifest.json & background.js – pořadí skriptů, sanitizovaný index, onboarding a zprávy", () => {
-  it("manifest.json definuje správné pořadí content skriptů (včetně rich-format.js a selection-pill.js)", () => {
+  it("manifest.json definuje správné pořadí content skriptů (včetně chrome-local-translator.js, rich-format.js a selection-pill.js)", () => {
     const manifest = JSON.parse(fs.readFileSync(MANIFEST_PATH, "utf8"));
     assert.deepEqual(manifest.content_scripts[0].js, [
       "src/ui-overlay-styles.js",
+      "src/selection-pill-styles.js",
       "src/rich-format.js",
+      "src/ui-overlay-interactions.js",
       "src/ui-overlay.js",
       "src/dom-helpers.js",
       "src/inline-replace.js",
       "src/shortcut-listener.js",
+      "src/chrome-local-translator.js",
       "src/content.js",
       "src/selection-pill.js"
     ]);
@@ -631,7 +626,9 @@ describe("manifest.json & background.js – pořadí skriptů, sanitizovaný ind
       // 2. Aktualizace nastavení s API klíčem, Alt+C+C a readonlyMode: "inline"
       const updated = cloneDefaultSettings();
       updated.readonlyResultMode = "popover";
-      updated.profiles[1].apiKey = "sk-or-v1-MUST-NOT-LEAK-INTO-INDEX";
+      const fastProfile = updated.profiles.find((p) => p.id === "openrouter-gemini-3-5-flash-lite");
+      fastProfile.apiKey = "sk-or-v1-MUST-NOT-LEAK-INTO-INDEX";
+      fastProfile.enabled = true;
       const smart = updated.templates.find((t) => t.id === "translate-smart-cz-en");
       smart.shortcut = "Alt+C+C";
       smart.readonlyMode = "inline";
@@ -650,7 +647,7 @@ describe("manifest.json & background.js – pořadí skriptů, sanitizovaný ind
 
       // Kontextové menu zobrazuje příponu [Alt+C+C]
       const smartMenu = createdMenus.find((m) => m.id === "pisario-tpl:translate-smart-cz-en");
-      assert.equal(smartMenu?.title, "Přeložit (CZ ↔ EN) [Alt+C+C]");
+      assert.equal(smartMenu?.title, "Přeložit CZ ↔ EN (AI) [Alt+C+C]");
 
       // 3. PISARIO_TRIGGER_SHORTCUT pošle PISARIO_APPLY_RESULT se správným readonlyMode
       const triggerResp = await new Promise((resolve) => {
@@ -700,6 +697,9 @@ describe("manifest.json & background.js – pořadí skriptů, sanitizovaný ind
 
       // 5. Dvojitý stisk Alt+Q+Q přes chrome.commands.onCommand spustí šablonu s Alt+Q+Q místo výchozí
       const withAltQQ = cloneDefaultSettings();
+      const altQQProfile = withAltQQ.profiles.find((p) => p.id === "openrouter-gemini-3-5-flash-lite");
+      altQQProfile.apiKey = "sk-or-v1-ALTQQ-TEST";
+      altQQProfile.enabled = true;
       withAltQQ.templates.find((t) => t.id === "translate-smart-cz-en").shortcut = "Alt+Q+Q";
       await mockLocal.set({ [STORAGE_KEY]: withAltQQ });
       await new Promise((r) => setTimeout(r, 40));

@@ -102,7 +102,7 @@ describe("sse-parser.js & ai-client.js – extrakce usage, cost, modelu a stream
   });
 
   it("u lokální Ollamy posílá stream_options.include_usage a zvládne automatický retry při HTTP 400", async () => {
-    const profile = cloneDefaultSettings().profiles[0];
+    const profile = cloneDefaultSettings().profiles.find((p) => p.id === "local-ollama");
     const bodies = [];
 
     const res = await callProfileCompletion(
@@ -140,10 +140,16 @@ describe("sse-parser.js & ai-client.js – extrakce usage, cost, modelu a stream
 
   it("executeWithFallback a testProfileConnection propagují usage, model, providerKind i failures", async () => {
     const settings = cloneDefaultSettings();
-    settings.profiles[0].baseUrl = "http://127.0.0.1:11498/v1";
-    settings.profiles[1].apiKey = "sk-or-v1-test-key";
+    const ollama = settings.profiles.find((p) => p.id === "local-ollama");
+    const openrouter = settings.profiles.find((p) => p.id === "openrouter-gemini-3-8-flash");
+    ollama.enabled = true;
+    ollama.baseUrl = "http://127.0.0.1:11498/v1";
+    openrouter.enabled = true;
+    openrouter.apiKey = "sk-or-v1-test-key";
+    settings.fallbackChain = [ollama.id, openrouter.id];
 
-    const completion = await executeWithFallback(settings, settings.templates[0], "Ahoj svete", {
+    const fallbackTemplate = { ...settings.templates[0], profileId: null, allowFallback: true };
+    const completion = await executeWithFallback(settings, fallbackTemplate, "Ahoj svete", {
       fetchImpl: async (url) => {
         if (url.includes("11498")) {
           throw new TypeError("ECONNREFUSED");
@@ -164,7 +170,7 @@ describe("sse-parser.js & ai-client.js – extrakce usage, cost, modelu a stream
     assert.equal(completion.failures[0].providerKind, "local");
     assert.equal(completion.failures[0].model, "gemma3:12b");
 
-    const testRes = await testProfileConnection(settings.profiles[1], {
+    const testRes = await testProfileConnection(openrouter, {
       fetchImpl: async () =>
         new Response(
           JSON.stringify({

@@ -157,6 +157,11 @@ describe(
 
           const initial = snap();
 
+          const defaultFallbackCard = [...document.querySelectorAll("#templates-list .list-item")]
+            .find((el) => el.textContent.includes("Zpřehlednit a naformátovat"));
+          defaultFallbackCard?.querySelector(".btn-secondary")?.click();
+          const defaultFallbackTpl = snap();
+
           select.value = "local-ollama";
           select.dispatchEvent(new Event("change", { bubbles: true }));
           const pinned = snap();
@@ -165,7 +170,7 @@ describe(
           select.dispatchEvent(new Event("change", { bubbles: true }));
           const backToDefault = snap();
 
-          select.value = "cloud-openrouter";
+          select.value = "openrouter-gemini-3-8-flash";
           select.dispatchEvent(new Event("change", { bubbles: true }));
           const pinnedBeforeNew = snap();
           document.getElementById("btn-add-template").click();
@@ -179,7 +184,9 @@ describe(
           await new Promise((r) => setTimeout(r, 80));
 
           document.querySelector('.tab-btn[data-tab="profiles"]').click();
-          document.querySelectorAll("#profiles-list .btn-danger")[0].click();
+          const ollamaCard = [...document.querySelectorAll("#profiles-list .list-item")]
+            .find((el) => el.textContent.includes("Lokální Ollama"));
+          ollamaCard?.querySelector(".btn-danger")?.click();
           await new Promise((r) => setTimeout(r, 100));
 
           document.querySelector('.tab-btn[data-tab="templates"]').click();
@@ -187,6 +194,7 @@ describe(
 
           return {
             initial,
+            defaultFallbackTpl,
             pinned,
             backToDefault,
             pinnedBeforeNew,
@@ -198,11 +206,16 @@ describe(
         }
       })()`);
 
-      assert.equal(state.initial.selectValue, "");
-      assert.equal(state.initial.selectedIndex, 0);
-      assert.equal(state.initial.hidden, true);
-      assert.equal(state.initial.display, "none");
-      assert.equal(state.initial.height, 0);
+      assert.equal(state.initial.selectValue, "openrouter-gemini-3-8-flash");
+      assert.equal(state.initial.hidden, false);
+      assert.equal(state.initial.display, "flex");
+      assert.ok(state.initial.height > 0);
+
+      assert.equal(state.defaultFallbackTpl.selectValue, "");
+      assert.equal(state.defaultFallbackTpl.selectedIndex, 0);
+      assert.equal(state.defaultFallbackTpl.hidden, true);
+      assert.equal(state.defaultFallbackTpl.display, "none");
+      assert.equal(state.defaultFallbackTpl.height, 0);
 
       assert.equal(state.pinned.selectValue, "local-ollama");
       assert.equal(state.pinned.hidden, false);
@@ -569,6 +582,11 @@ describe(
           }
         }
         const importPassDisplay = getComputedStyle(document.getElementById("import-passphrase-wrap")).display;
+        document.querySelector('.tab-btn[data-tab="templates"]').click();
+        const fallbackTplCard = [...document.querySelectorAll("#templates-list .list-item")].find((el) =>
+          el.textContent.includes("Zpřehlednit a naformátovat")
+        );
+        fallbackTplCard?.querySelector(".btn-secondary")?.click();
         const templateFallbackDisplay = getComputedStyle(document.getElementById("template-fallback-wrap")).display;
 
         // 2. Ulož lokální API klíč přes UI na OpenRouter profilu
@@ -598,7 +616,7 @@ describe(
         await waitFor(() => !vaultFeedback.hidden && vaultFeedback.classList.contains("inline-alert-success"));
 
         const storedBeforeWipe = await chrome.storage.local.get(${JSON.stringify(STORAGE_KEY)});
-        storedBeforeWipe[${JSON.stringify(STORAGE_KEY)}].profiles[1].apiKey = "";
+        storedBeforeWipe[${JSON.stringify(STORAGE_KEY)}].profiles.forEach((p) => { p.apiKey = ""; });
         await chrome.storage.local.set({ [${JSON.stringify(STORAGE_KEY)}]: storedBeforeWipe[${JSON.stringify(STORAGE_KEY)}] });
 
         document.getElementById("vault-unlock-pass").value = "UnpackedVaultPass2026!";
@@ -608,10 +626,10 @@ describe(
         const storedAfterUnlock = await chrome.storage.local.get(${JSON.stringify(STORAGE_KEY)});
         const dnrRules = await chrome.declarativeNetRequest.getDynamicRules();
 
-        // 5. v1.2: nastav Alt+C+C u šablony Přeložit (CZ ↔ EN) a ověř sanitizovaný pisario_shortcuts_index bez apiKey
+        // 5. v1.2: nastav Alt+C+C u šablony Přeložit CZ ↔ EN (AI) a ověř sanitizovaný pisario_shortcuts_index bez apiKey
         document.querySelector('.tab-btn[data-tab="templates"]').click();
         const smartCard = [...document.querySelectorAll("#templates-list .list-item")].find((el) =>
-          el.textContent.includes("Přeložit (CZ ↔ EN)")
+          el.textContent.includes("Přeložit CZ ↔ EN (AI)")
         );
         smartCard?.querySelector(".btn-secondary")?.click();
         const scInput = document.getElementById("template-shortcut");

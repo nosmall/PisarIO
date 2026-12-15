@@ -214,11 +214,21 @@ describe("config-schema.js – Sanitizovaný export, import a validace schématu
 });
 
 describe("ai-client.js – SSE stream, Fallback řetězec, Timeouty a /models", () => {
-  it("přepne z nefunkční lokální Ollamy na OpenRouter, pošle ZDR hlavičky a označí usedFallback", async () => {
+  function createActiveOllamaToOpenRouterSettings() {
     const settings = cloneDefaultSettings();
-    settings.profiles[0].baseUrl = "http://127.0.0.1:11499/v1";
-    settings.profiles[1].apiKey = "sk-or-v1-mock";
-    const template = settings.templates[0];
+    const ollama = settings.profiles.find((p) => p.id === "local-ollama");
+    const openrouter = settings.profiles.find((p) => p.id === "openrouter-gemini-3-8-flash");
+    ollama.enabled = true;
+    openrouter.enabled = true;
+    openrouter.apiKey = "sk-or-v1-mock";
+    settings.fallbackChain = [ollama.id, openrouter.id];
+    const fallbackTemplate = { ...settings.templates[0], profileId: null, allowFallback: true };
+    return { settings, ollama, openrouter, fallbackTemplate };
+  }
+
+  it("přepne z nefunkční lokální Ollamy na OpenRouter, pošle ZDR hlavičky a označí usedFallback", async () => {
+    const { settings, ollama, openrouter, fallbackTemplate } = createActiveOllamaToOpenRouterSettings();
+    ollama.baseUrl = "http://127.0.0.1:11499/v1";
 
     const calls = [];
     const mockFetch = async (url, init) => {
@@ -233,14 +243,14 @@ describe("ai-client.js – SSE stream, Fallback řetězec, Timeouty a /models", 
       ]);
     };
 
-    const result = await executeWithFallback(settings, template, "Opraveny cesky text.", {
+    const result = await executeWithFallback(settings, fallbackTemplate, "Opraveny cesky text.", {
       fetchImpl: mockFetch
     });
 
     assert.equal(calls.length, 2);
     assert.equal(result.text, "Opravený český text.");
     assert.equal(result.usedFallback, true);
-    assert.equal(result.profileName, "OpenRouter (Záložní)");
+    assert.equal(result.profileName, openrouter.name);
     assert.deepEqual(calls[1].body.provider, { data_collection: "deny" });
     assert.equal(calls[1].init.headers["HTTP-Referer"], "https://github.com/nosmall/pisario");
     assert.equal(calls[1].init.headers["X-Title"], "PisarIO");
@@ -248,8 +258,7 @@ describe("ai-client.js – SSE stream, Fallback řetězec, Timeouty a /models", 
   });
 
   it("striktní režim šablony (allowFallback: false) NIKDY neodešle text na záložní profil", async () => {
-    const settings = cloneDefaultSettings();
-    settings.profiles[1].apiKey = "sk-or-v1-mock";
+    const { settings } = createActiveOllamaToOpenRouterSettings();
     const strictTemplate = {
       ...settings.templates[0],
       profileId: "local-ollama",
@@ -274,11 +283,9 @@ describe("ai-client.js – SSE stream, Fallback řetězec, Timeouty a /models", 
   });
 
   it("zruší zaseknutý primární profil po firstByteTimeoutMs a přepne na záložní", async () => {
-    const settings = cloneDefaultSettings();
-    settings.profiles[0].connectTimeoutMs = 500;
-    settings.profiles[0].firstByteTimeoutMs = 500;
-    settings.profiles[1].apiKey = "sk-or-v1-mock";
-    const template = settings.templates[0];
+    const { settings, ollama, fallbackTemplate } = createActiveOllamaToOpenRouterSettings();
+    ollama.connectTimeoutMs = 500;
+    ollama.firstByteTimeoutMs = 500;
 
     const mockFetch = async (url, init) => {
       if (url.includes("11434")) {
@@ -303,7 +310,7 @@ describe("ai-client.js – SSE stream, Fallback řetězec, Timeouty a /models", 
       );
     };
 
-    const result = await executeWithFallback(settings, template, "Vstup", {
+    const result = await executeWithFallback(settings, fallbackTemplate, "Vstup", {
       fetchImpl: mockFetch
     });
     assert.equal(result.usedFallback, true);
@@ -311,8 +318,7 @@ describe("ai-client.js – SSE stream, Fallback řetězec, Timeouty a /models", 
   });
 
   it("při zrušení uživatelem (AbortSignal) okamžitě skončí bez spuštění fallbacku", async () => {
-    const settings = cloneDefaultSettings();
-    settings.profiles[1].apiKey = "sk-or-v1-mock";
+    const { settings, fallbackTemplate } = createActiveOllamaToOpenRouterSettings();
     const controller = new AbortController();
 
     let callCount = 0;
@@ -328,7 +334,7 @@ describe("ai-client.js – SSE stream, Fallback řetězec, Timeouty a /models", 
 
     await assert.rejects(
       () =>
-        executeWithFallback(settings, settings.templates[0], "Text", {
+        executeWithFallback(settings, fallbackTemplate, "Text", {
           signal: controller.signal,
           fetchImpl: mockFetch
         }),
@@ -338,7 +344,7 @@ describe("ai-client.js – SSE stream, Fallback řetězec, Timeouty a /models", 
   });
 
   it("testProfileConnection vrátí latenci a odpověď, fetchProfileModels seřadí modely", async () => {
-    const profile = cloneDefaultSettings().profiles[0];
+    const profile = cloneDefaultSettings().profiles.find((p) => p.id === "local-ollama");
 
     const testRes = await testProfileConnection(profile, {
       fetchImpl: async () =>
