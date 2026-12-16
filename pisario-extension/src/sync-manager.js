@@ -10,6 +10,7 @@
  */
 import {
   BACKUP_CRYPTO,
+  SETTINGS_IO_LOCK,
   STORAGE_KEY,
   SYNC_KEYS,
   SYNC_QUOTA,
@@ -33,8 +34,6 @@ import {
   measureSyncRecordsBytes,
   mergeSyncedSettingsWithLocalKeys
 } from "./core/sync-codec.js";
-
-const LOCK_NAME = "pisario_sync_io";
 
 function generateDeviceId(cryptoImpl) {
   if (typeof cryptoImpl?.randomUUID === "function") {
@@ -89,7 +88,7 @@ export function createSyncManager({
       typeof globalThis.navigator !== "undefined" &&
       typeof globalThis.navigator?.locks?.request === "function"
     ) {
-      return globalThis.navigator.locks.request(LOCK_NAME, runTask);
+      return globalThis.navigator.locks.request(SETTINGS_IO_LOCK, runTask);
     }
     const next = localQueue.catch(() => {}).then(runTask);
     localQueue = next.catch(() => {});
@@ -145,13 +144,7 @@ export function createSyncManager({
     return initial;
   }
 
-  async function readSyncState() {
-    const local = requireLocal();
-    const stored = await local.get(SYNC_STATE_STORAGE_KEY);
-    const existing = stored?.[SYNC_STATE_STORAGE_KEY];
-    if (existing && typeof existing === "object" && typeof existing.deviceId === "string" && existing.deviceId) {
-      return normalizeSyncState(existing, existing.deviceId);
-    }
+  function readSyncState() {
     return withSyncLock(() => readSyncStateUnlocked());
   }
 

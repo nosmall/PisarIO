@@ -13,6 +13,12 @@ import {
   inspectImportJson
 } from "../storage.js";
 
+function formatMegabytes(bytes) {
+  return `${(bytes / (1024 * 1024)).toFixed(1).replace(/\.0$/, "").replace(".", ",")} MB`;
+}
+
+const MAX_IMPORT_FILE_MB_LABEL = formatMegabytes(LIMITS.MAX_IMPORT_FILE_BYTES);
+
 function pluralCs(count, one, few, many) {
   if (count === 1) return one;
   if (count >= 2 && count <= 4) return few;
@@ -181,7 +187,7 @@ export function createBackupController({ onSettingsReplaced, notify }) {
     if (file.size > LIMITS.MAX_IMPORT_FILE_BYTES) {
       setInlineAlert(
         importFileStatusEl,
-        "Soubor je příliš velký (maximum je 1 MB).",
+        `Soubor je příliš velký (maximum je ${MAX_IMPORT_FILE_MB_LABEL}).`,
         "error"
       );
       return;
@@ -240,7 +246,7 @@ export function createBackupController({ onSettingsReplaced, notify }) {
       return;
     }
     if (file.size > LIMITS.MAX_IMPORT_FILE_BYTES) {
-      notify("Soubor je příliš velký (maximum je 1 MB).", "error");
+      notify(`Soubor je příliš velký (maximum je ${MAX_IMPORT_FILE_MB_LABEL}).`, "error");
       return;
     }
 

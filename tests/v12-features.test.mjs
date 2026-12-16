@@ -576,6 +576,8 @@ describe("manifest.json & background.js – pořadí skriptů, sanitizovaný ind
         onChanged: { addListener: (fn) => { listeners.onStorageChanged = fn; } }
       },
       declarativeNetRequest: {
+        getSessionRules: async () => [],
+        updateSessionRules: async () => {},
         getDynamicRules: async () => [],
         updateDynamicRules: async () => {}
       },

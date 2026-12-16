@@ -3,7 +3,7 @@
  * Využívá výhradně nativní Web Crypto API: PBKDF2-HMAC-SHA256 + AES-256-GCM (128bit tag, AAD).
  * Bez externích závislostí – funguje totožně v prohlížeči (MV3) i v Node.js 20+.
  */
-import { BACKUP_CRYPTO } from "./defaults.js";
+import { BACKUP_CRYPTO, LIMITS } from "./defaults.js";
 import { normalizeSettings } from "./config-schema.js";
 
 const TEXT_ENCODER = new TextEncoder();
@@ -13,7 +13,7 @@ const BASE64_PATTERN = /^[A-Za-z0-9+/]*={0,2}$/;
 const MAX_CIPHERTEXT_BYTES =
   BACKUP_CRYPTO.MAX_PLAINTEXT_BYTES + BACKUP_CRYPTO.TAG_LENGTH_BITS / 8;
 const MAX_CIPHERTEXT_B64_LENGTH = Math.ceil(MAX_CIPHERTEXT_BYTES / 3) * 4;
-const MAX_INSPECT_JSON_CHARS = MAX_CIPHERTEXT_B64_LENGTH + 65536;
+const MAX_INSPECT_JSON_CHARS = LIMITS.MAX_IMPORT_FILE_BYTES;
 
 export class BackupCryptoError extends Error {
   constructor(message, code = "CRYPTO_ERROR") {
@@ -457,13 +457,15 @@ export async function decryptKeyVault(envelope, passphrase, opts = {}) {
  * Automaticky rozpozná formát importovaného JSON souboru (šifrovaná záloha vs. prostá konfigurace).
  */
 export function inspectBackupJsonText(jsonText) {
-  const normalizedText = String(jsonText ?? "").replace(/^\uFEFF/, "");
-  if (normalizedText.length > MAX_INSPECT_JSON_CHARS) {
+  const rawText = String(jsonText ?? "");
+  // Kontrola velikosti před úpravami řetězce (zamezí alokaci kopie obřího vstupu)
+  if (rawText.length > MAX_INSPECT_JSON_CHARS) {
     throw new BackupCryptoError(
       "Importovaný soubor překračuje maximální povolenou velikost.",
       "INVALID_ENVELOPE"
     );
   }
+  const normalizedText = rawText.replace(/^\uFEFF/, "");
 
   let parsed;
   try {
@@ -492,11 +494,12 @@ export function inspectBackupJsonText(jsonText) {
   const hasKnownSection =
     Array.isArray(parsed.profiles) ||
     Array.isArray(parsed.templates) ||
-    Array.isArray(parsed.domainBlacklist);
+    Array.isArray(parsed.domainBlacklist) ||
+    Array.isArray(parsed.pillHiddenDomains);
 
   if (!hasKnownSection) {
     throw new BackupCryptoError(
-      "Importovaný JSON není šifrovaná záloha ani platná konfigurace PísařIO (chybí sekce profiles, templates nebo domainBlacklist).",
+      "Importovaný JSON není šifrovaná záloha ani platná konfigurace PísařIO (chybí sekce profiles, templates, domainBlacklist nebo pillHiddenDomains).",
       "UNKNOWN_FORMAT"
     );
   }

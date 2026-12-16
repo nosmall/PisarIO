@@ -72,6 +72,7 @@ export function stripApiKeysForSync(settings) {
     readonlyResultMode: normalized.readonlyResultMode,
     outputFormat: normalized.outputFormat,
     selectionPillMode: normalized.selectionPillMode,
+    showUsageInOverlay: Boolean(normalized.showUsageInOverlay),
     fallbackChain: [...normalized.fallbackChain],
     profiles: normalized.profiles.map((profile) => {
       const { apiKey: _omitted, ...safeProfile } = profile;

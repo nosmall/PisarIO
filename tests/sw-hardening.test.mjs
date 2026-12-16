@@ -1,9 +1,11 @@
 /**
- * Negativní testy zpevnění Service Workeru PísařIO (F1.2 + F1.3):
+ * Negativní a zpevňovací testy Service Workeru PísařIO (F1.2, F1.3, F2.1, F2.3):
  * - výjimka ze storage (getSettings) => odpověď { ok:false } a kanál nevisí, bez unhandled rejection
  * - blacklistovaný / systémový frame v PISARIO_RERUN_POPOVER a PISARIO_TRIGGER_SHORTCUT je odmítnut
  * - PISARIO_CANCEL_REQUEST z jiného tabu/framu neabortne cizí požadavek, kolize requestId abortne starý
  * - content typy zpráv bez sender.tab jsou odmítnuty
+ * - DNR session rules: ensureDnrSynced jen 1× za lifetime, filtr p.enabled, úklid ve finally, purge legacy dynamic rules
+ * - PISARIO_MUTE_PILL_DOMAIN používá serializované updateSettings (souběžný zápis neztratí doménu)
  */
 import assert from "node:assert/strict";
 import { after, before, describe, it } from "node:test";
@@ -17,18 +19,44 @@ const RESPONSE_TIMEOUT_MS = 1500;
 
 const state = {
   failStorageGet: false,
+  storageGetDelayMs: 0,
   sentTabMessages: [],
   fetchCalls: [],
   fetchImpl: null,
-  unhandled: []
+  unhandled: [],
+  sessionRules: [],
+  dynamicRules: [],
+  dnrStats: {
+    getSession: 0,
+    updateSession: 0,
+    getDynamic: 0,
+    updateDynamic: 0
+  }
 };
 const listeners = {};
 const store = new Map();
+
+function resetDnrMock({ sessionRules = [], dynamicRules = [] } = {}) {
+  state.sessionRules = structuredClone(sessionRules);
+  state.dynamicRules = structuredClone(dynamicRules);
+  state.dnrStats.getSession = 0;
+  state.dnrStats.updateSession = 0;
+  state.dnrStats.getDynamic = 0;
+  state.dnrStats.updateDynamic = 0;
+}
+
+function applyRuleUpdate(current, { removeRuleIds = [], addRules = [] } = {}) {
+  const removed = new Set(removeRuleIds);
+  return [...current.filter((rule) => !removed.has(rule.id)), ...structuredClone(addRules)];
+}
 
 function createMockStorage(area) {
   const local = area === "local";
   return {
     async get(keys) {
+      if (local && state.storageGetDelayMs > 0) {
+        await tick(state.storageGetDelayMs);
+      }
       if (local && state.failStorageGet) throw new Error("Simulovaná chyba storage");
       const list = keys === null || keys === undefined ? [...store.keys()] : [].concat(keys);
       const out = {};
@@ -138,8 +166,22 @@ before(async () => {
       onChanged: { addListener: (fn) => { listeners.onStorageChanged = fn; } }
     },
     declarativeNetRequest: {
-      getDynamicRules: async () => [],
-      updateDynamicRules: async () => {}
+      getSessionRules: async () => {
+        state.dnrStats.getSession += 1;
+        return structuredClone(state.sessionRules);
+      },
+      updateSessionRules: async (delta) => {
+        state.dnrStats.updateSession += 1;
+        state.sessionRules = applyRuleUpdate(state.sessionRules, delta);
+      },
+      getDynamicRules: async () => {
+        state.dnrStats.getDynamic += 1;
+        return structuredClone(state.dynamicRules);
+      },
+      updateDynamicRules: async (delta) => {
+        state.dnrStats.updateDynamic += 1;
+        state.dynamicRules = applyRuleUpdate(state.dynamicRules, delta);
+      }
     },
     contextMenus: {
       removeAll: (cb) => cb?.(),
@@ -378,6 +420,202 @@ describe("SW hardening – vlastnictví běžících požadavků (F1.3)", () => 
       assert.equal(secondRes.cancelled, true);
     } finally {
       state.fetchImpl = null;
+    }
+  });
+});
+
+describe("SW hardening – DNR session rules a MUTE_PILL_DOMAIN (F2.1, F2.3)", () => {
+  it("ensureDnrSynced synchronizuje jen 1× za lifetime, filtruje p.enabled a extraProfiles nenastaví lifetime příznak", async () => {
+    await seedSettings((s) => {
+      s.profiles.push(
+        {
+          id: "local-enabled",
+          name: "Lokální aktivní",
+          baseUrl: "http://ollama-enabled:11434/v1",
+          model: "llama3",
+          apiKey: "",
+          enabled: true
+        },
+        {
+          id: "local-disabled",
+          name: "Lokální vypnutý",
+          baseUrl: "http://ollama-disabled:11434/v1",
+          model: "llama3",
+          apiKey: "",
+          enabled: false
+        }
+      );
+    });
+    resetDnrMock();
+
+    // Izolovaná instance modulu s čerstvým stavem syncedThisLifetime = false
+    const dnr = await import("../pisario-extension/src/background-dnr.js?case=ensure-lifetime");
+
+    // 1. Dočasný extra profil nesmí nastavit syncedThisLifetime = true
+    await dnr.syncDnrRules([{ id: "tmp", baseUrl: "http://ollama-temp:11434/v1", enabled: false }]);
+    assert.equal(state.dnrStats.updateSession, 1);
+    const filtersWithExtra = state.sessionRules.map((r) => r.condition.urlFilter);
+    assert.ok(filtersWithExtra.includes("|http://127.0.0.1^"), "Výchozí loopback zůstává");
+    assert.ok(filtersWithExtra.includes("|http://ollama-enabled:11434^"), "Povolený profil přidán");
+    assert.equal(filtersWithExtra.includes("|http://ollama-disabled:11434^"), false, "Vypnutý profil nesmí být přidán");
+    assert.ok(filtersWithExtra.includes("|http://ollama-temp:11434^"), "Extra profil přidán");
+
+    // 2. Následné souběžné ensureDnrSynced provede čistou synchronizaci přesně jednou
+    await Promise.all([dnr.ensureDnrSynced(), dnr.ensureDnrSynced()]);
+    assert.equal(state.dnrStats.updateSession, 2, "ensureDnrSynced musí doběhnout právě jednou");
+    const cleanFilters = state.sessionRules.map((r) => r.condition.urlFilter);
+    assert.equal(cleanFilters.includes("|http://ollama-temp:11434^"), false, "Dočasný profil odstraněn");
+    assert.ok(cleanFilters.includes("|http://ollama-enabled:11434^"));
+
+    // 3. Opakovaná volání ensureDnrSynced už session rules nemění
+    await dnr.ensureDnrSynced();
+    await dnr.ensureDnrSynced();
+    assert.equal(state.dnrStats.updateSession, 2, "Další volání v témže lifetime nic nesynchronizují");
+  });
+
+  it("purgeLegacyDynamicRules smaže stará dynamická pravidla jen jednou (a volá se při onStartup)", async () => {
+    await seedSettings();
+    resetDnrMock({
+      dynamicRules: [
+        { id: 1001, priority: 1, action: { type: "modifyHeaders" }, condition: { urlFilter: "|http://127.0.0.1^" } },
+        { id: 1002, priority: 1, action: { type: "modifyHeaders" }, condition: { urlFilter: "|http://localhost^" } }
+      ]
+    });
+
+    const dnr = await import("../pisario-extension/src/background-dnr.js?case=purge-legacy");
+    const removedFirst = await dnr.purgeLegacyDynamicRules();
+    assert.equal(removedFirst, 2);
+    assert.equal(state.dynamicRules.length, 0);
+    assert.equal(state.dnrStats.updateDynamic, 1);
+
+    // Při prázdných dynamických pravidlech už updateDynamicRules nevolá
+    const removedSecond = await dnr.purgeLegacyDynamicRules();
+    assert.equal(removedSecond, 0);
+    assert.equal(state.dnrStats.updateDynamic, 1);
+
+    // Ověření volání při startu SW (initializeExtensionState)
+    resetDnrMock({
+      dynamicRules: [
+        { id: 1005, priority: 1, action: { type: "modifyHeaders" }, condition: { urlFilter: "|http://127.0.0.1^" } }
+      ]
+    });
+    listeners.onStartup();
+    await waitFor(() => state.dynamicRules.length === 0 && state.dnrStats.updateSession >= 1, "onStartup purge + sync");
+    assert.equal(state.dnrStats.updateDynamic, 1);
+    assert.ok(state.sessionRules.length > 0, "Session rules musí být po startu naplněné");
+  });
+
+  it("TEST_PROFILE a LIST_MODELS dočasně přidají profil do session rules a ve finally jej uklidí i při chybě", async () => {
+    await seedSettings();
+    resetDnrMock();
+    const optionsSender = { id: EXT_ID, url: OPTIONS_URL };
+    const unsavedLocal = {
+      id: "unsaved-lan",
+      name: "Dočasná Ollama",
+      baseUrl: "http://ollama-probe:11434/v1",
+      model: "llama3.2",
+      apiKey: "",
+      enabled: false
+    };
+    const expectedFilter = "|http://ollama-probe:11434^";
+
+    let filtersDuringFetch = null;
+    state.fetchImpl = async () => {
+      filtersDuringFetch = state.sessionRules.map((r) => r.condition.urlFilter);
+      return okCompletionResponse("OK");
+    };
+    try {
+      // Úspěšný TEST_PROFILE musí dočasné pravidlo přidat během fetch a ve finally jej uklidit
+      const testOk = await callMessage({ type: "PISARIO_TEST_PROFILE", profile: unsavedLocal }, optionsSender);
+      assert.equal(testOk.ok, true);
+      assert.ok(filtersDuringFetch?.includes(expectedFilter), "Během úspěšného TEST_PROFILE musí být profil v session rules");
+      assert.equal(
+        state.sessionRules.some((r) => r.condition.urlFilter === expectedFilter),
+        false,
+        "Po úspěšném TEST_PROFILE musí finally dočasný profil uklidit"
+      );
+
+      // Chybový TEST_PROFILE i LIST_MODELS musí rovněž uklidit ve finally
+      filtersDuringFetch = null;
+      state.fetchImpl = async () => {
+        filtersDuringFetch = state.sessionRules.map((r) => r.condition.urlFilter);
+        throw new TypeError("Failed to fetch");
+      };
+      const testRes = await callMessage({ type: "PISARIO_TEST_PROFILE", profile: unsavedLocal }, optionsSender);
+      assert.equal(testRes.ok, false);
+      assert.ok(
+        filtersDuringFetch?.includes(expectedFilter),
+        "Během TEST_PROFILE musí být dočasný profil v session rules"
+      );
+      assert.equal(
+        state.sessionRules.some((r) => r.condition.urlFilter === expectedFilter),
+        false,
+        "Po selhání TEST_PROFILE musí finally dočasný profil uklidit"
+      );
+
+      filtersDuringFetch = null;
+      const modelsRes = await callMessage({ type: "PISARIO_LIST_MODELS", profile: unsavedLocal }, optionsSender);
+      assert.equal(modelsRes.ok, false);
+      assert.deepEqual(modelsRes.models, []);
+      assert.ok(
+        filtersDuringFetch?.includes(expectedFilter),
+        "Během LIST_MODELS musí být dočasný profil v session rules"
+      );
+      assert.equal(
+        state.sessionRules.some((r) => r.condition.urlFilter === expectedFilter),
+        false,
+        "Po selhání LIST_MODELS musí finally dočasný profil uklidit"
+      );
+    } finally {
+      state.fetchImpl = null;
+    }
+  });
+
+  it("opakované AI dotazy (RERUN_POPOVER) po synchronizaci už zbytečně nepřepisují session rules", async () => {
+    await seedSettings();
+    // Předchozí testy už syncedThisLifetime nastavily na true; resetujeme jen počítadla
+    state.dnrStats.updateSession = 0;
+
+    const r1 = await callMessage(
+      { type: "PISARIO_RERUN_POPOVER", requestId: "popover-dnr-1", templateId: TEMPLATE_ID, text: "Hello" },
+      contentSender(11, 0)
+    );
+    const r2 = await callMessage(
+      { type: "PISARIO_RERUN_POPOVER", requestId: "popover-dnr-2", templateId: TEMPLATE_ID, text: "Hello" },
+      contentSender(11, 0)
+    );
+    assert.equal(r1.ok, true);
+    assert.equal(r2.ok, true);
+    assert.equal(state.dnrStats.updateSession, 0, "Po synchronizaci v lifetime se session rules nepřepisují");
+  });
+
+  it("MUTE_PILL_DOMAIN používá updateSettings pod zámkem (souběžné skrytí dvou domén zachová obě)", async () => {
+    await seedSettings((s) => { s.pillHiddenDomains = []; });
+    state.storageGetDelayMs = 20;
+    try {
+      const [resA, resB] = await Promise.all([
+        callMessage(
+          { type: "PISARIO_MUTE_PILL_DOMAIN" },
+          contentSender(21, 0, "https://alpha.example/page")
+        ),
+        callMessage(
+          { type: "PISARIO_MUTE_PILL_DOMAIN" },
+          contentSender(22, 0, "https://beta.example/page")
+        )
+      ]);
+      assert.equal(resA.ok, true);
+      assert.equal(resA.domain, "alpha.example");
+      assert.equal(resB.ok, true);
+      assert.equal(resB.domain, "beta.example");
+
+      const saved = store.get(STORAGE_KEY);
+      assert.deepEqual(
+        [...saved.pillHiddenDomains].sort(),
+        ["alpha.example", "beta.example"],
+        "Souběžné MUTE_PILL_DOMAIN nesmí přepsat druhou doménu"
+      );
+    } finally {
+      state.storageGetDelayMs = 0;
     }
   });
 });

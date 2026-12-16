@@ -4,7 +4,9 @@
  */
 
 export const STORAGE_KEY = "pisario_settings";
+export const SETTINGS_IO_LOCK = "pisario_settings_io";
 export const SYNC_STATE_STORAGE_KEY = "pisario_sync_state";
+export const SYNC_PUSH_DEBOUNCE_MS = 1500;
 export const ONBOARDING_STATE_STORAGE_KEY = "pisario_onboarding_state";
 export const SHORTCUT_INDEX_STORAGE_KEY = "pisario_shortcuts_index";
 export const SELECTION_PILL_INDEX_STORAGE_KEY = "pisario_pill_index";
@@ -99,6 +101,32 @@ export const GOOGLE_TRANSLATE_ENDPOINTS = Object.freeze({
   WEB_URL: "https://translate.google.com/"
 });
 
+export const BACKUP_CRYPTO = Object.freeze({
+  BACKUP_FORMAT: "pisario-encrypted-backup",
+  KEYVAULT_FORMAT: "pisario-sync-keyvault",
+  ENVELOPE_VERSION: 1,
+  BACKUP_AAD_DOMAIN: "pisario-encrypted-backup:v1",
+  KEYVAULT_AAD_DOMAIN: "pisario-sync-keyvault:v1",
+  KDF_NAME: "PBKDF2",
+  KDF_HASH: "SHA-256",
+  PBKDF2_ITERATIONS: 600000,
+  MIN_PBKDF2_ITERATIONS: 100000,
+  MAX_PBKDF2_ITERATIONS: 5000000,
+  CIPHER_NAME: "AES-GCM",
+  KEY_LENGTH_BITS: 256,
+  TAG_LENGTH_BITS: 128,
+  SALT_BYTES: 16,
+  IV_BYTES: 12,
+  MIN_PASSPHRASE_LENGTH: 10,
+  MAX_PASSPHRASE_LENGTH: 1024,
+  MAX_PLAINTEXT_BYTES: 2 * 1024 * 1024
+});
+
+// Maximální velikost importního JSON souboru odvozená z MAX_PLAINTEXT_BYTES (AES-GCM tag + Base64 4/3 + rezerva metadat)
+const MAX_ENCRYPTED_BACKUP_FILE_BYTES =
+  Math.ceil((BACKUP_CRYPTO.MAX_PLAINTEXT_BYTES + BACKUP_CRYPTO.TAG_LENGTH_BITS / 8) / 3) * 4 +
+  65536;
+
 export const LIMITS = Object.freeze({
   MAX_FULL_FIELD_CHARS: 10000,
   MAX_SELECTION_CHARS: 40000,
@@ -121,29 +149,8 @@ export const LIMITS = Object.freeze({
   MAX_PROFILES: 20,
   MAX_TEMPLATES: 40,
   MAX_BLACKLIST_ENTRIES: 500,
-  MAX_IMPORT_FILE_BYTES: 1024 * 1024,
+  MAX_IMPORT_FILE_BYTES: MAX_ENCRYPTED_BACKUP_FILE_BYTES,
   MAX_WIZARD_SANDBOX_CHARS: 2000
-});
-
-export const BACKUP_CRYPTO = Object.freeze({
-  BACKUP_FORMAT: "pisario-encrypted-backup",
-  KEYVAULT_FORMAT: "pisario-sync-keyvault",
-  ENVELOPE_VERSION: 1,
-  BACKUP_AAD_DOMAIN: "pisario-encrypted-backup:v1",
-  KEYVAULT_AAD_DOMAIN: "pisario-sync-keyvault:v1",
-  KDF_NAME: "PBKDF2",
-  KDF_HASH: "SHA-256",
-  PBKDF2_ITERATIONS: 600000,
-  MIN_PBKDF2_ITERATIONS: 100000,
-  MAX_PBKDF2_ITERATIONS: 5000000,
-  CIPHER_NAME: "AES-GCM",
-  KEY_LENGTH_BITS: 256,
-  TAG_LENGTH_BITS: 128,
-  SALT_BYTES: 16,
-  IV_BYTES: 12,
-  MIN_PASSPHRASE_LENGTH: 10,
-  MAX_PASSPHRASE_LENGTH: 1024,
-  MAX_PLAINTEXT_BYTES: 2 * 1024 * 1024
 });
 
 export const SYNC_KEYS = Object.freeze({
@@ -167,14 +174,16 @@ export const DNR_RULE_ID_BASE = 2000;
 export const DNR_MAX_DYNAMIC_RULES = 50;
 
 export const PROJECT_REPO = Object.freeze({
-  slug: "nosmall/pisario",
-  url: "https://github.com/nosmall/pisario",
-  releasesUrl: "https://github.com/nosmall/pisario/releases",
-  privacyUrl: "https://github.com/nosmall/pisario/blob/HEAD/PRIVACY.md"
+  slug: "nosmall/PisarIO",
+  url: "https://github.com/nosmall/PisarIO",
+  releasesUrl: "https://github.com/nosmall/PisarIO/releases",
+  privacyUrl: "https://github.com/nosmall/PisarIO/blob/HEAD/PRIVACY.md"
 });
 
+export const OPENROUTER_REFERER = "https://github.com/nosmall/pisario";
+
 export const OPENROUTER_HEADERS = Object.freeze({
-  "HTTP-Referer": PROJECT_REPO.url,
+  "HTTP-Referer": OPENROUTER_REFERER,
   "X-Title": "PisarIO"
 });
 

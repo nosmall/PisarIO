@@ -6,6 +6,7 @@
 import {
   LIMITS,
   ONBOARDING_STATE_STORAGE_KEY,
+  SETTINGS_IO_LOCK,
   STORAGE_KEY,
   cloneDefaultSettings,
   cloneDefaultTemplates
@@ -23,6 +24,37 @@ import {
 } from "./core/backup-crypto.js";
 
 const LEGACY_UPDATE_STATE_KEY = "pisario_update_state";
+let fallbackLockQueue = Promise.resolve();
+
+/**
+ * Serializuje read-modify-write operace nad nastavením přes sdílený Web Lock
+ * (`SETTINGS_IO_LOCK`), sdílený napříč kontexty (SW + Nastavení) i se sync-managerem.
+ * Uvnitř zámku nikdy nevolej `pushSettingsToSync` ani jinou zamčenou operaci
+ * (Web Locks nejsou reentrantní).
+ */
+export function withSettingsLock(task) {
+  const runTask = () => Promise.resolve().then(task);
+  if (
+    typeof globalThis.navigator !== "undefined" &&
+    typeof globalThis.navigator?.locks?.request === "function"
+  ) {
+    return globalThis.navigator.locks.request(SETTINGS_IO_LOCK, runTask);
+  }
+  const next = fallbackLockQueue.catch(() => {}).then(runTask);
+  fallbackLockQueue = next.catch(() => {});
+  return next;
+}
+
+async function readSettingsUnlocked() {
+  const stored = await chrome.storage.local.get(STORAGE_KEY);
+  const existing = stored?.[STORAGE_KEY];
+  if (!existing || typeof existing !== "object") {
+    const initial = cloneDefaultSettings();
+    await chrome.storage.local.set({ [STORAGE_KEY]: initial });
+    return initial;
+  }
+  return normalizeSettings(existing);
+}
 
 async function cleanupLegacyUpdateState() {
   try {
@@ -37,24 +69,26 @@ async function cleanupLegacyUpdateState() {
 /**
  * Zajistí, že v chrome.storage.local existuje platná konfigurace.
  */
-export async function ensureInitialized() {
-  await cleanupLegacyUpdateState();
+export function ensureInitialized() {
+  return withSettingsLock(async () => {
+    await cleanupLegacyUpdateState();
 
-  const stored = await chrome.storage.local.get(STORAGE_KEY);
-  const existing = stored[STORAGE_KEY];
+    const stored = await chrome.storage.local.get(STORAGE_KEY);
+    const existing = stored?.[STORAGE_KEY];
 
-  if (!existing || typeof existing !== "object") {
-    const initial = cloneDefaultSettings();
-    await chrome.storage.local.set({ [STORAGE_KEY]: initial });
-    return initial;
-  }
+    if (!existing || typeof existing !== "object") {
+      const initial = cloneDefaultSettings();
+      await chrome.storage.local.set({ [STORAGE_KEY]: initial });
+      return initial;
+    }
 
-  const normalized = normalizeSettings(existing);
-  // Ulož případnou migraci chybějících polí (např. allowFallback u starších šablon)
-  if (JSON.stringify(existing) !== JSON.stringify(normalized)) {
-    await chrome.storage.local.set({ [STORAGE_KEY]: normalized });
-  }
-  return normalized;
+    const normalized = normalizeSettings(existing);
+    // Ulož případnou migraci chybějících polí (např. allowFallback u starších šablon)
+    if (JSON.stringify(existing) !== JSON.stringify(normalized)) {
+      await chrome.storage.local.set({ [STORAGE_KEY]: normalized });
+    }
+    return normalized;
+  });
 }
 
 /**
@@ -62,34 +96,47 @@ export async function ensureInitialized() {
  */
 export async function getSettings() {
   const stored = await chrome.storage.local.get(STORAGE_KEY);
-  if (!stored[STORAGE_KEY]) {
+  if (!stored?.[STORAGE_KEY]) {
     return ensureInitialized();
   }
   return normalizeSettings(stored[STORAGE_KEY]);
 }
 
 /**
+ * Atomicky načte čerstvé nastavení pod `SETTINGS_IO_LOCK`, aplikuje `mutator(fresh)`,
+ * znormalizuje výsledek a uloží jej do `chrome.storage.local`.
+ */
+export function updateSettings(mutator) {
+  return withSettingsLock(async () => {
+    const fresh = await readSettingsUnlocked();
+    const next = await mutator(fresh);
+    const normalized = normalizeSettings(next);
+    await chrome.storage.local.set({ [STORAGE_KEY]: normalized });
+    return normalized;
+  });
+}
+
+/**
  * Normalizuje a uloží kompletní nastavení do chrome.storage.local.
  */
-export async function saveSettings(nextSettings) {
-  const normalized = normalizeSettings(nextSettings);
-  await chrome.storage.local.set({ [STORAGE_KEY]: normalized });
-  return normalized;
+export function saveSettings(nextSettings) {
+  return updateSettings(() => nextSettings);
 }
 
 /**
  * Obnoví výchozí české šablony a zachová stávající AI profily, API klíče i Blacklist domén.
  */
-export async function resetDefaultTemplates() {
-  const current = await getSettings();
-  const { templates: boundDefaults } = bindRecommendedTemplateProfiles(
-    cloneDefaultTemplates(),
-    current.profiles
-  );
-  return saveSettings({
-    ...current,
-    defaultTemplateId: boundDefaults[0].id,
-    templates: boundDefaults
+export function resetDefaultTemplates() {
+  return updateSettings((current) => {
+    const { templates: boundDefaults } = bindRecommendedTemplateProfiles(
+      cloneDefaultTemplates(),
+      current.profiles
+    );
+    return {
+      ...current,
+      defaultTemplateId: boundDefaults[0].id,
+      templates: boundDefaults
+    };
   });
 }
 
@@ -97,28 +144,31 @@ export async function resetDefaultTemplates() {
  * Nedestruktivně doplní chybějící vestavěné šablony podle jejich ID,
  * aniž by změnil nebo přepsal existující uživatelské šablony.
  */
-export async function addMissingDefaultTemplates() {
-  const current = await getSettings();
-  const existingIds = new Set(current.templates.map((tpl) => tpl.id));
-  const missing = cloneDefaultTemplates().filter((tpl) => !existingIds.has(tpl.id));
-  const availableSlots = Math.max(0, LIMITS.MAX_TEMPLATES - current.templates.length);
-  const toAdd = missing.slice(0, availableSlots);
+export function addMissingDefaultTemplates() {
+  return withSettingsLock(async () => {
+    const current = await readSettingsUnlocked();
+    const existingIds = new Set(current.templates.map((tpl) => tpl.id));
+    const missing = cloneDefaultTemplates().filter((tpl) => !existingIds.has(tpl.id));
+    const availableSlots = Math.max(0, LIMITS.MAX_TEMPLATES - current.templates.length);
+    const toAdd = missing.slice(0, availableSlots);
 
-  if (toAdd.length === 0) {
-    return { settings: current, addedTemplates: [] };
-  }
+    if (toAdd.length === 0) {
+      return { settings: current, addedTemplates: [] };
+    }
 
-  const { templates: boundToAdd } = bindRecommendedTemplateProfiles(
-    toAdd,
-    current.profiles
-  );
-  const addedIds = new Set(boundToAdd.map((tpl) => tpl.id));
-  const saved = await saveSettings({
-    ...current,
-    templates: [...current.templates, ...boundToAdd]
+    const { templates: boundToAdd } = bindRecommendedTemplateProfiles(
+      toAdd,
+      current.profiles
+    );
+    const addedIds = new Set(boundToAdd.map((tpl) => tpl.id));
+    const saved = normalizeSettings({
+      ...current,
+      templates: [...current.templates, ...boundToAdd]
+    });
+    await chrome.storage.local.set({ [STORAGE_KEY]: saved });
+    const addedTemplates = saved.templates.filter((tpl) => addedIds.has(tpl.id));
+    return { settings: saved, addedTemplates };
   });
-  const addedTemplates = saved.templates.filter((tpl) => addedIds.has(tpl.id));
-  return { settings: saved, addedTemplates };
 }
 
 /**
@@ -199,9 +249,9 @@ export async function importConfigWithReport(
       ).length
     : 0;
 
-  const current = await getSettings();
-  const merged = mergeImportedSettings(payload, current, { preserveExistingKeys });
-  const saved = await saveSettings(merged);
+  const saved = await updateSettings((current) =>
+    mergeImportedSettings(payload, current, { preserveExistingKeys })
+  );
 
   return {
     settings: saved,

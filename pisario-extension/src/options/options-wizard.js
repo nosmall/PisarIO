@@ -313,7 +313,7 @@ export function createWizardController({ getState, onSave, onSettingsReplaced, n
       importBtn.disabled = true;
       const file = fileInput.files?.[0];
       if (!file) return setAlert(feedback, "", "info");
-      if (file.size > LIMITS.MAX_IMPORT_FILE_BYTES) return setAlert(feedback, "Soubor je příliš velký (max. 1 MB).", "error");
+      if (file.size > LIMITS.MAX_IMPORT_FILE_BYTES) return setAlert(feedback, `Soubor je příliš velký (max. ${(LIMITS.MAX_IMPORT_FILE_BYTES / (1024 * 1024)).toFixed(1).replace(/\.0$/, "").replace(".", ",")} MB).`, "error");
       try {
         const raw = await file.text();
         const info = inspectImportJson(raw);

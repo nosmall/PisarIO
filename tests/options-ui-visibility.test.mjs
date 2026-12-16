@@ -5,7 +5,7 @@
  * - Reálný běh v headless Chromiu/Edge (HTTP + mock `chrome.storage`):
  *   - Audit všech `[hidden]` prvků napříč záložkami (`getComputedStyle(...).display === "none"`)
  *   - `#template-fallback-wrap` včetně přepnutí a regresního scénáře smazání přiřazeného profilu
- *   - `#import-passphrase-wrap` včetně `> 1 MB` souboru po šifrované záloze i AES-256-GCM importu
+ *   - `#import-passphrase-wrap` včetně souboru nad limitem po šifrované záloze i AES-256-GCM importu
  *   - `<details id="sync-vault-details">` ve sbaleném i rozbaleném stavu včetně mezer u `#vault-feedback`
  *   - Tmavý motiv (`prefers-color-scheme: dark`) a responzivní viewporty (`720px`, `360px`)
  * - Reálné načtení rozbaleného MV3 rozšíření (`chrome-extension://` + běžící Service Worker
@@ -247,7 +247,11 @@ describe(
       assert.deepEqual(session.getRuntimeErrors(), []);
     });
 
-    it("#import-passphrase-wrap je skrytý při prázdném výběru, nešifrovaném JSONu, >1 MB souboru, chybě i po importu", async () => {
+    it("#import-passphrase-wrap je skrytý při prázdném výběru, nešifrovaném JSONu, souboru nad limitem, chybě i po importu", async () => {
+      const expectedMaxMbLabel = `${(LIMITS.MAX_IMPORT_FILE_BYTES / (1024 * 1024))
+        .toFixed(1)
+        .replace(/\.0$/, "")
+        .replace(".", ",")} MB`;
       const plainSettings = cloneDefaultSettings();
       plainSettings.profiles[1].apiKey = "";
       plainSettings.templates[0].title = "Plain importovaná šablona";
@@ -325,12 +329,12 @@ describe(
         await waitFor(() => statusEl.hidden);
         const clearedSelection = snap();
 
-        // 6. Šifrovaná záloha, pak soubor > 1 MB => pole hesla musí zmizet, zobrazí se chyba limitu
+        // 6. Šifrovaná záloha, pak soubor nad limitem => pole hesla musí zmizet, zobrazí se chyba limitu
         setSelectedFile("pisario-backup-encrypted.json", ${JSON.stringify(encryptedJson)});
         await waitFor(() => !passWrap.hidden);
         passInput.value = "tajne-pred-oversize";
         setSelectedFile("oversize.json", new Uint8Array(${LIMITS.MAX_IMPORT_FILE_BYTES + 128}));
-        await waitFor(() => !statusEl.hidden && statusEl.textContent.includes("1 MB"));
+        await waitFor(() => !statusEl.hidden && statusEl.textContent.includes(${JSON.stringify(expectedMaxMbLabel)}));
         const oversizedAfterEncrypted = snap();
 
         // 7. Šifrovaná záloha, pak neplatný JSON => skryté, zobrazí se chyba
@@ -624,7 +628,7 @@ describe(
         await waitFor(() => vaultFeedback.textContent.includes("odemčeny"));
 
         const storedAfterUnlock = await chrome.storage.local.get(${JSON.stringify(STORAGE_KEY)});
-        const dnrRules = await chrome.declarativeNetRequest.getDynamicRules();
+        const dnrRules = await chrome.declarativeNetRequest.getSessionRules();
 
         // 5. v1.2: nastav Alt+C+C u šablony Přeložit CZ ↔ EN (AI) a ověř sanitizovaný pisario_shortcuts_index bez apiKey
         document.querySelector('.tab-btn[data-tab="templates"]').click();
@@ -675,7 +679,7 @@ describe(
       assert.equal(e2e.keyLeakedInSync, false);
       assert.equal(e2e.vaultBadge, "Uloženo v cloudu");
       assert.equal(e2e.restoredApiKey, "sk-or-v1-unpacked-mv3-secret");
-      assert.ok(e2e.dnrRuleCount > 0, "Service Worker musí zaregistrovat dynamická DNR pravidla");
+      assert.ok(e2e.dnrRuleCount > 0, "Service Worker musí zaregistrovat session DNR pravidla");
       assert.ok(
         e2e.shortcutIndex?.shortcuts?.some(
           (s) => s.templateId === "translate-smart-cz-en" && s.shortcut === "Alt+C+C"

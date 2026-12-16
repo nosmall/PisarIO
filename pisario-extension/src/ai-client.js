@@ -2,7 +2,12 @@
  * OpenAI-kompatibilní HTTP/SSE klient s dvoustupňovým timeoutem (connect -> first-byte),
  * podporou okamžitého zrušení (AbortSignal) a automatickým Fallback řetězcem.
  */
-import { LIMITS, OPENROUTER_HEADERS, REASONING_EFFORTS } from "./core/defaults.js";
+import {
+  LIMITS,
+  OPENROUTER_HEADERS,
+  OPENROUTER_REFERER,
+  REASONING_EFFORTS
+} from "./core/defaults.js";
 import { resolveEffectiveOutputFormat } from "./core/config-schema.js";
 import { isOpenRouterUrl, validateProfileBaseUrl } from "./core/domain-utils.js";
 import { buildMessages, cleanModelOutput } from "./core/prompt-guard.js";
@@ -172,7 +177,7 @@ function buildRequestHeaders(profile, urlInfo) {
   }
 
   if (urlInfo.isOpenRouter) {
-    headers["HTTP-Referer"] = OPENROUTER_HEADERS["HTTP-Referer"];
+    headers["HTTP-Referer"] = OPENROUTER_REFERER;
     headers["X-Title"] = OPENROUTER_HEADERS["X-Title"];
   }
 
@@ -559,7 +564,7 @@ export async function fetchProfileModels(profile, { fetchImpl = globalThis.fetch
     const headers = { Accept: "application/json" };
     if (profile?.apiKey) headers.Authorization = `Bearer ${profile.apiKey}`;
     if (urlInfo.isOpenRouter) {
-      headers["HTTP-Referer"] = OPENROUTER_HEADERS["HTTP-Referer"];
+      headers["HTTP-Referer"] = OPENROUTER_REFERER;
       headers["X-Title"] = OPENROUTER_HEADERS["X-Title"];
     }
 

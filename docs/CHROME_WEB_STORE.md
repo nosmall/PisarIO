@@ -1,11 +1,11 @@
-# PísařIO v1.12.1 • Průvodce aktualizací a publikací v Google Chrome Web Store
+# PísařIO v1.12.2 • Průvodce aktualizací a publikací v Google Chrome Web Store
 
-Tento dokument obsahuje finální „copy-paste“ podklady pro všechny záložky **Chrome Web Store Developer Dashboardu** pro aktualizaci publikovaného rozšíření **PísařIO (`v1.4.0` → `v1.12.1`)**. Texty jsou 100% synchronizované s `pisario-extension/manifest.json`, zdrojovým kódem rozšíření a souborem [PRIVACY.md](../PRIVACY.md).
+Tento dokument obsahuje finální „copy-paste“ podklady pro všechny záložky **Chrome Web Store Developer Dashboardu** pro aktualizaci publikovaného rozšíření **PísařIO (`v1.4.0` → `v1.12.2`)**. Texty jsou 100% synchronizované s `pisario-extension/manifest.json`, zdrojovým kódem rozšíření a souborem [PRIVACY.md](../PRIVACY.md).
 
 - **ID položky v Chrome Web Store:** `idammmmeojiggfgmgankoanmkklcobip`
 - **Veřejný odkaz v obchodě:** [https://chromewebstore.google.com/detail/idammmmeojiggfgmgankoanmkklcobip](https://chromewebstore.google.com/detail/idammmmeojiggfgmgankoanmkklcobip)
 - **Developer Dashboard:** [https://chrome.google.com/webstore/devconsole](https://chrome.google.com/webstore/devconsole)
-- **Balíček k nahrání:** `dist/pisario-webstore-v1.12.1.zip`
+- **Balíček k nahrání:** `dist/pisario-webstore-v1.12.2.zip`
 
 ---
 
@@ -86,7 +86,7 @@ Vygenerujte spuštěním `node ./scripts/generate-store-assets.mjs` (celkem **7 
 | `02-profiles-fallback-1280x800.png` | `1280×800 px` | 24-bit RGB PNG (bez alfy) | Snímek obrazovky #2 (AI Profily, Fallback, Reasoning Effort & ZDR) |
 | `03-templates-shortcuts-1280x800.png` | `1280×800 px` | 24-bit RGB PNG (bez alfy) | Snímek obrazovky #3 (Šablony, Rychlý překlad bez AI, Pilulka & Multi-zkratky) |
 | `04-ai-stats-1280x800.png` | `1280×800 px` | 24-bit RGB PNG (bez alfy) | Snímek obrazovky #4 (AI Statistiky, kurz ČNB v CZK, Nerd stats & rozpad modelů) |
-| `05-backup-sync-1280x800.png` | `1280×800 px` | 24-bit RGB PNG (bez alfy) | Snímek obrazovky #5 (Chrome Sync, E2E trezor, AES-256-GCM záloha & v1.12.1) |
+| `05-backup-sync-1280x800.png` | `1280×800 px` | 24-bit RGB PNG (bez alfy) | Snímek obrazovky #5 (Chrome Sync, E2E trezor, AES-256-GCM záloha & v1.12.2) |
 | `promo-small-440x280.png` | `440×280 px` | 24-bit RGB PNG (bez alfy) | Malá propagační dlaždice (*Small promo tile*) |
 
 ---
@@ -103,7 +103,7 @@ PísařIO has a single purpose: AI-assisted grammar proofreading, stylistic rewr
 
 > [!IMPORTANT]
 > **Oprávnění se oproti schválené v1.4.0 nezměnila!**
-> V `manifest.json` (v1.12.1) zůstává přesně stejná minimální sada 5 oprávnění + `<all_urls>` (žádné `alarms` ani `clipboardWrite`).
+> V `manifest.json` (v1.12.2) zůstává přesně stejná minimální sada 5 oprávnění + `<all_urls>` (žádné `alarms` ani `clipboardWrite`).
 
 #### 1. `contextMenus`
 ```text
@@ -142,7 +142,7 @@ Required for user-initiated capabilities: (1) proofreading, rewriting, and trans
 ### Vzdálený kód (*Are you using remote code?*)
 
 - **Vybrat volbu:** **`No, I am not using remote code`**
-- **Proč:** Veškerý spustitelný JavaScript je lokálně zabalen uvnitř `pisario-webstore-v1.12.1.zip` bez externích knihoven, CDN skriptů či `eval()`. Síťové dotazy na OpenRouter, Ollamu, LM Studio, `translate.googleapis.com` (pouze při ručním spuštění ne-AI překladové šablony s online překladem) nebo na veřejný kurzovní lístek ČNB (`api.cnb.cz` / `www.cnb.cz` při volitelném přepnutí měny statistik na CZK/EUR) jsou čistě datové HTTP/JSON/TXT dotazy, nikoliv stahování či spouštění vzdáleného kódu.
+- **Proč:** Veškerý spustitelný JavaScript je lokálně zabalen uvnitř `pisario-webstore-v1.12.2.zip` bez externích knihoven, CDN skriptů či `eval()`. Síťové dotazy na OpenRouter, Ollamu, LM Studio, `translate.googleapis.com` (pouze při ručním spuštění ne-AI překladové šablony s online překladem) nebo na veřejný kurzovní lístek ČNB (`api.cnb.cz` / `www.cnb.cz` při volitelném přepnutí měny statistik na CZK/EUR) jsou čistě datové HTTP/JSON/TXT dotazy, nikoliv stahování či spouštění vzdáleného kódu.
 
 ### Využití dat (*Data Usage* – zaškrtávací pole)
 
@@ -161,10 +161,10 @@ PísařIO neprovozuje žádný server autora a nesbírá žádnou telemetrii ani
 
 ## 4. Pokyny pro kontrolory (*Reviewer / Test Instructions* – EN)
 
-Vložte do pole **Poznámky pro kontrolora / Pokyny k testování** (*Testing instructions*) – shrnuje i hlavní novinky v aktualizaci `v1.4.0 → v1.12.1`:
+Vložte do pole **Poznámky pro kontrolora / Pokyny k testování** (*Testing instructions*) – shrnuje i hlavní novinky v aktualizaci `v1.4.0 → v1.12.2`:
 
 ```text
-Update Note (v1.4.0 -> v1.12.1) & Architecture (BYOK / Local AI + Zero-Config Quick Translate):
+Update Note (v1.4.0 -> v1.12.2) & Architecture (BYOK / Local AI + Zero-Config Quick Translate):
 Permissions in manifest.json remain unchanged from the approved v1.4.0 release (storage, contextMenus, activeTab, scripting, declarativeNetRequestWithHostAccess + <all_urls>).
 PísařIO is a client-side, open-source Bring-Your-Own-Key extension with NO developer account, login wall, or backend server. On fresh install, all 3 default AI profiles (Gemini 3.8 Flash, Gemini 3.5 Flash Lite on OpenRouter, and Local Ollama) start disabled with data_collection: "deny" enabled by default (and reasoningEffort: "none" on OpenRouter profiles for low latency and 70-90% cost savings on thinking models). Users either connect a local OpenAI-compatible server (Ollama at http://127.0.0.1:11434/v1 or LM Studio) or supply their own OpenRouter API key. PísařIO also includes a zero-config non-AI translation template ("Přeložit CZ ↔ EN (bez AI)") powered by Chrome's built-in on-device Translator API with optional Google Translate Web (translate.googleapis.com, credentials: "omit") fallback. Therefore, no developer test credentials are required.
 
@@ -178,7 +178,7 @@ PísařIO is a client-side, open-source Bring-Your-Own-Key extension with NO dev
    - Tab 2 (Šablony akcí): Clean set of 5 default templates (3 active, 2 optional disabled), Rich Text / Markdown / Plain output format selector, floating Selection Pill mode, and custom multi-tap shortcuts (Alt+Q, Alt+Q+Q, Alt+C+C).
    - Tab 3 (AI Statistiky): Local-only usage and cost analytics stored strictly in chrome.storage.local (no texts or URLs saved), optional CZK/EUR currency conversion via public CNB daily exchange rates (api.cnb.cz / www.cnb.cz, credentials: "omit", fetched only if switched from default USD), and optional on-page Nerd stats toggle (disabled by default).
    - Tab 4 (Soukromí & Blacklist): Pre-populated sensitive domain blacklist and per-domain hidden list for the floating Selection Pill.
-   - Tab 5 (Záloha & Synchronizace): AES-256-GCM encrypted backup export/import, optional Chrome Sync (without plaintext API keys), and the About card (v1.12.1).
+   - Tab 5 (Záloha & Synchronizace): AES-256-GCM encrypted backup export/import, optional Chrome Sync (without plaintext API keys), and the About card (v1.12.2).
 4. Optional Live AI Execution Test:
    - Configure any OpenAI-compatible API endpoint + API key (e.g., OpenRouter) or a local Ollama server (http://127.0.0.1:11434/v1) in Tab 1 (or Wizard Step 2), then run any AI template in Wizard Step 4 or on a webpage (Alt+Q).
 5. Security Boundary Verification:
@@ -187,13 +187,13 @@ PísařIO is a client-side, open-source Bring-Your-Own-Key extension with NO dev
 
 ---
 
-## 5. Rychlý postup aktualizace v Chrome Web Store (`v1.4.0` → `v1.12.1`)
+## 5. Rychlý postup aktualizace v Chrome Web Store (`v1.4.0` → `v1.12.2`)
 
 1. **Otevřít položku v Developer Dashboardu:**
    - Přejdi do [Chrome Web Store Developer Dashboard](https://chrome.google.com/webstore/devconsole) a otevři publikovanou položku **PísařIO** (`idammmmeojiggfgmgankoanmkklcobip`).
 2. **Záložka „Balíček“ (*Package*):**
-   - Klikni na **Nahrát nový balíček** (*Upload new package*) a vyber soubor **`dist/pisario-webstore-v1.12.1.zip`**.
-   - Ověř, že Dashboard rozpoznal verzi **`1.12.1`** bez varování (žádné `"key"`, žádná nová oprávnění).
+   - Klikni na **Nahrát nový balíček** (*Upload new package*) a vyber soubor **`dist/pisario-webstore-v1.12.2.zip`**.
+   - Ověř, že Dashboard rozpoznal verzi **`1.12.2`** bez varování (žádné `"key"`, žádná nová oprávnění).
 3. **Záložka „Záznam v obchodě“ (*Store listing*):**
    - **Podrobný popis:** nahraď starý text z `v1.4.0` novým textem ze **sekce 1** výše.
    - **Snímky obrazovky (Screenshots):** smaž staré 4 snímky z `v1.4.0` a nahraj všech **5 nových snímků** z `dist/store-assets/`:
@@ -205,7 +205,7 @@ PísařIO is a client-side, open-source Bring-Your-Own-Key extension with NO dev
    - **Malá propagační dlaždice (*Small promo tile*):** nahraď novým `dist/store-assets/promo-small-440x280.png` (*Store icon* `store-icon-128x128.png` je stejná, není nutné měnit).
 4. **Záložka „Postupy ochrany soukromí“ (*Privacy practices*):**
    - Zaktualizuj texty pro **Single purpose**, zdůvodnění oprávnění (`storage`, `activeTab`, `scripting`, `<all_urls>`) a **Testing instructions** ze **sekcí 2 a 4** výše (obsahují Rychlý překlad bez AI i volitelné načtení kurzu ČNB).
-   - Ověř, že *Remote code = No*, *Data usage = Website content*, všechna 3 prohlášení *Limited Use* jsou zaškrtnutá a *Privacy Policy URL* směřuje na `https://github.com/nosmall/PisarIO/blob/HEAD/PRIVACY.md` (už obsahuje v1.12.1).
+   - Ověř, že *Remote code = No*, *Data usage = Website content*, všechna 3 prohlášení *Limited Use* jsou zaškrtnutá a *Privacy Policy URL* směřuje na `https://github.com/nosmall/PisarIO/blob/HEAD/PRIVACY.md` (už obsahuje v1.12.2).
 5. **Uložit a odeslat ke kontrole:**
    - Klikni na **Uložit koncept** (*Save draft*), zkontroluj zelené fajfky u všech záložek a klikni na **Odeslat ke kontrole** (*Submit for review*).
    - Poznámka: Protože oprávnění zůstávají beze změny oproti schválené `v1.4.0`, aktualizace obvykle projde výrazně rychleji než první schválení a stávajícím uživatelům se aktualizuje automaticky.

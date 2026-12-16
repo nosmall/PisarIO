@@ -4,6 +4,8 @@
  *   inline upozornění; přepnutí v rámci stejného originu (OpenRouter -> OpenRouter) klíč zachová.
  * - H3: rekordér zkratek přijímá PISARIO_NATIVE_COMMAND_PRESSED jen od vlastního Service Workeru
  *   (sender.id === chrome.runtime.id a bez sender.tab).
+ * - F2 (H4, L4): 3-way merge při souběhu SW + Nastavení, fronta dvou rychlých změn,
+ *   debounce opakovaných sync pushů na 1 odeslání a okamžitý flush při pagehide.
  *
  * Spuštění: node --test ./tests/options-hardening.test.mjs
  */
@@ -12,7 +14,12 @@ import path from "node:path";
 import { after, before, describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { PROFILE_PRESETS } from "../pisario-extension/src/core/defaults.js";
+import {
+  PROFILE_PRESETS,
+  STORAGE_KEY,
+  SYNC_KEYS,
+  SYNC_PUSH_DEBOUNCE_MS
+} from "../pisario-extension/src/core/defaults.js";
 import {
   findChromiumBinary,
   launchOptionsBrowserSession,
@@ -26,7 +33,7 @@ const KEY_REMOVED_MSG = "Klíč byl odebrán, protože se změnil server. Vlož 
 const TEST_KEY = "sk-or-v1-test-hardening-0000";
 
 describe(
-  "options.html – hardening (M7 klíč při změně serveru, H3 odesílatel zpráv rekordéru)",
+  "options.html – hardening (M7 klíč, H3 rekordér, F2 3-way merge, fronta zápisů a sync debounce)",
   { skip: !CHROME_BINARY && "Nenalezen prohlížeč Chromium/Chrome/Edge pro živý DOM test." },
   () => {
     let server;
@@ -196,6 +203,244 @@ describe(
       assert.equal(result.afterForeign, "", "Zpráva od cizího rozšíření musí být ignorována");
       assert.equal(result.afterTab, "", "Zpráva ze sender.tab (content script) musí být ignorována");
       assert.equal(result.afterTrusted, "Alt+W", "Zpráva od vlastního Service Workeru se zpracuje");
+      assert.deepEqual(session.getRuntimeErrors(), []);
+    });
+
+    it("F2.2: souběžný zápis pillHiddenDomains (SW) + uložení šablony v Nastavení zachová obě změny", async () => {
+      const result = await session.evalJson(`(async () => {
+        const { updateSettings } = await import("../storage.js");
+        const storageKey = ${JSON.stringify(STORAGE_KEY)};
+        const waitFor = async (fn, timeoutMs = 4000) => {
+          const deadline = Date.now() + timeoutMs;
+          while (Date.now() < deadline) {
+            const val = await fn();
+            if (val) return val;
+            await new Promise((r) => setTimeout(r, 20));
+          }
+          throw new Error("Timeout při čekání na podmínku v testu F2.2 (souběh).");
+        };
+
+        document.querySelector('.tab-btn[data-tab="templates"]').click();
+        document.querySelector('#templates-list .list-item .btn-secondary').click();
+        const titleInput = document.getElementById("template-title");
+        const renamed = "Šablona F2 souběh";
+        titleInput.value = renamed;
+        titleInput.dispatchEvent(new Event("input", { bubbles: true }));
+
+        // Spustíme souběžně zápis SW pod SETTINGS_IO_LOCK a uložení formuláře v Nastavení
+        const swDomain = "muted-by-sw.example";
+        const swWrite = updateSettings((s) => ({
+          ...s,
+          pillHiddenDomains: [...(s.pillHiddenDomains || []), swDomain]
+        }));
+        document.getElementById("template-form").requestSubmit();
+        await swWrite;
+
+        const stored = await waitFor(async () => {
+          const bag = await chrome.storage.local.get(storageKey);
+          const cfg = bag[storageKey];
+          return cfg?.templates?.some((t) => t.title === renamed) ? cfg : null;
+        });
+
+        await waitFor(() =>
+          document.getElementById("pill-hidden-domains-textarea").value.includes(swDomain)
+        );
+
+        return {
+          hasTemplate: stored.templates.some((t) => t.title === renamed),
+          pillHiddenDomains: stored.pillHiddenDomains,
+          textareaValue: document.getElementById("pill-hidden-domains-textarea").value
+        };
+      })()`);
+
+      assert.equal(result.hasTemplate, true, "Uložená šablona z Nastavení musí přežít souběžný zápis");
+      assert.ok(
+        result.pillHiddenDomains.includes("muted-by-sw.example"),
+        "Skrytá doména zapsaná SW musí přežít souběžné uložení šablony"
+      );
+      assert.ok(
+        result.textareaValue.includes("muted-by-sw.example"),
+        "UI v Nastavení se musí aktualizovat o skrytou doménu ze SW"
+      );
+      assert.deepEqual(session.getRuntimeErrors(), []);
+    });
+
+    it("F2.2: dvě rychlé změny v Nastavení bez čekání uloží obě změny bez ztráty", async () => {
+      const result = await session.evalJson(`(async () => {
+        const storageKey = ${JSON.stringify(STORAGE_KEY)};
+        const waitFor = async (fn, timeoutMs = 4000) => {
+          const deadline = Date.now() + timeoutMs;
+          while (Date.now() < deadline) {
+            const val = await fn();
+            if (val) return val;
+            await new Promise((r) => setTimeout(r, 20));
+          }
+          throw new Error("Timeout při čekání na uložení rychlých změn.");
+        };
+
+        document.querySelector('.tab-btn[data-tab="profiles"]').click();
+        const beforeBag = await chrome.storage.local.get(storageKey);
+        const beforeProfiles = beforeBag[storageKey].profiles;
+        const id0 = beforeProfiles[0].id;
+        const id1 = beforeProfiles[1].id;
+        const initial0 = beforeProfiles[0].enabled;
+        const initial1 = beforeProfiles[1].enabled;
+
+        const boxes = [...document.querySelectorAll('#profiles-list input[type="checkbox"]')];
+        const blacklistArea = document.getElementById("blacklist-textarea");
+        blacklistArea.value = "rapid-save.example";
+
+        // Dvě okamžité změny stejného pole (profiles) + třetí změna jiného pole (domainBlacklist)
+        boxes[0].click();
+        boxes[1].click();
+        document.getElementById("blacklist-form").requestSubmit();
+
+        const stored = await waitFor(async () => {
+          const bag = await chrome.storage.local.get(storageKey);
+          const cfg = bag[storageKey];
+          const p0 = cfg?.profiles?.find((p) => p.id === id0);
+          const p1 = cfg?.profiles?.find((p) => p.id === id1);
+          if (
+            p0?.enabled === !initial0 &&
+            p1?.enabled === !initial1 &&
+            cfg?.domainBlacklist?.includes("rapid-save.example")
+          ) {
+            return { p0Enabled: p0.enabled, p1Enabled: p1.enabled, blacklist: cfg.domainBlacklist };
+          }
+          return null;
+        });
+
+        return { initial0, initial1, ...stored };
+      })()`);
+
+      assert.equal(result.p0Enabled, !result.initial0, "První rychlý klik na checkbox se nesmí ztratit");
+      assert.equal(result.p1Enabled, !result.initial1, "Druhý rychlý klik na checkbox se nesmí ztratit");
+      assert.ok(result.blacklist.includes("rapid-save.example"), "Souběžný zápis blacklistu musí přežít");
+      assert.deepEqual(session.getRuntimeErrors(), []);
+    });
+
+    it("F2.4: opakovaná uložení se sloučí debounce do 1 sync pushe a pagehide odešle čekající push okamžitě", async () => {
+      const result = await session.evalJson(`(async () => {
+        const storageKey = ${JSON.stringify(STORAGE_KEY)};
+        const manifestKey = ${JSON.stringify(SYNC_KEYS.MANIFEST)};
+        const debounceMs = ${JSON.stringify(SYNC_PUSH_DEBOUNCE_MS)};
+        const { pullSettingsFromSync } = await import("../sync-manager.js");
+        const waitFor = async (fn, timeoutMs = 5000) => {
+          const deadline = Date.now() + timeoutMs;
+          while (Date.now() < deadline) {
+            const val = await fn();
+            if (val) return val;
+            await new Promise((r) => setTimeout(r, 25));
+          }
+          throw new Error("Timeout při čekání na podmínku v testu F2.4 (debounce).");
+        };
+
+        // Zapni synchronizaci a počkej na dokončení úvodního odeslání
+        document.querySelector('.tab-btn[data-tab="backup"]').click();
+        const toggle = document.getElementById("sync-enabled-toggle");
+        if (!toggle.checked) {
+          toggle.click();
+        }
+        await waitFor(() =>
+          document.getElementById("sync-status-badge").textContent === "Aktivní" && !toggle.disabled
+        );
+
+        const origSyncSet = chrome.storage.sync.set.bind(chrome.storage.sync);
+        let manifestWrites = 0;
+        chrome.storage.sync.set = async (items) => {
+          if (Object.prototype.hasOwnProperty.call(items, manifestKey)) {
+            manifestWrites += 1;
+          }
+          return origSyncSet(items);
+        };
+
+        try {
+          const area = document.getElementById("blacklist-textarea");
+          const form = document.getElementById("blacklist-form");
+
+          for (let i = 1; i <= 5; i += 1) {
+            const domain = \`burst-\${i}.example\`;
+            area.value = domain;
+            form.requestSubmit();
+            await waitFor(async () => {
+              const bag = await chrome.storage.local.get(storageKey);
+              return bag[storageKey]?.domainBlacklist?.includes(domain);
+            });
+          }
+
+          const writesImmediatelyAfterBurst = manifestWrites;
+
+          // Externí zápis během čekání na debouncovaný sync push se musí projevit v UI (bez localWriteDepth blokace)
+          const curBag = await chrome.storage.local.get(storageKey);
+          const extDomain = "external-during-debounce.example";
+          await chrome.storage.local.set({
+            [storageKey]: {
+              ...curBag[storageKey],
+              pillHiddenDomains: [...(curBag[storageKey].pillHiddenDomains || []), extDomain]
+            }
+          });
+          await waitFor(() =>
+            document.getElementById("pill-hidden-domains-textarea").value.includes(extDomain)
+          );
+          const externalAppliedDuringDebounce = true;
+
+          // Po uplynutí debounce musí proběhnout právě 1 sync push s posledním stavem
+          await waitFor(() => manifestWrites >= 1, debounceMs + 2500);
+          await new Promise((r) => setTimeout(r, 300));
+          const writesAfterDebounce = manifestWrites;
+          const pulledAfterBurst = await pullSettingsFromSync({ force: true });
+
+          // Ověření okamžitého flushe při pagehide (hluboko pod SYNC_PUSH_DEBOUNCE_MS)
+          manifestWrites = 0;
+          area.value = "flush-on-pagehide.example";
+          form.requestSubmit();
+          await waitFor(async () => {
+            const bag = await chrome.storage.local.get(storageKey);
+            return bag[storageKey]?.domainBlacklist?.includes("flush-on-pagehide.example");
+          });
+          const writesBeforePageHide = manifestWrites;
+          const flushStart = Date.now();
+          window.dispatchEvent(new Event("pagehide"));
+          await waitFor(() => manifestWrites >= 1, Math.min(900, debounceMs - 200));
+          const flushElapsedMs = Date.now() - flushStart;
+          const writesAfterPageHide = manifestWrites;
+          const pulledAfterFlush = await pullSettingsFromSync({ force: true });
+
+          return {
+            writesImmediatelyAfterBurst,
+            externalAppliedDuringDebounce,
+            writesAfterDebounce,
+            burstDomainSynced: Boolean(
+              pulledAfterBurst?.settings?.domainBlacklist?.includes("burst-5.example")
+            ),
+            externalDomainSyncedInCloud: Boolean(
+              pulledAfterBurst?.settings?.pillHiddenDomains?.includes(extDomain)
+            ),
+            writesBeforePageHide,
+            writesAfterPageHide,
+            flushElapsedMs,
+            flushDomainSynced: Boolean(
+              pulledAfterFlush?.settings?.domainBlacklist?.includes("flush-on-pagehide.example")
+            )
+          };
+        } finally {
+          chrome.storage.sync.set = origSyncSet;
+        }
+      })()`);
+
+      assert.equal(result.writesImmediatelyAfterBurst, 0, "Během rychlé série uložení se nemá posílat okamžitě");
+      assert.equal(result.externalAppliedDuringDebounce, true, "Externí změna se musí projevit v UI i během čekání na sync push");
+      assert.equal(result.writesAfterDebounce, 1, "5 rychlých uložení musí sloučit debounce do 1 sync pushe");
+      assert.equal(result.burstDomainSynced, true, "Debouncovaný push musí odeslat nejnovější stav");
+      assert.equal(
+        result.externalDomainSyncedInCloud,
+        true,
+        "Externí zápis provedený během debounce musí přežít i v synchronizované cloudové kopii"
+      );
+      assert.equal(result.writesBeforePageHide, 0, "Před pagehide má push čekat na debounce");
+      assert.equal(result.writesAfterPageHide, 1, "pagehide musí okamžitě odeslat čekající sync push");
+      assert.ok(result.flushElapsedMs < SYNC_PUSH_DEBOUNCE_MS, "Flush při pagehide musí proběhnout před vypršením debounce");
+      assert.equal(result.flushDomainSynced, true, "Flush při pagehide musí zapsat finální změnu do syncu");
       assert.deepEqual(session.getRuntimeErrors(), []);
     });
   }

@@ -2,6 +2,7 @@
  * Řadič sekce automatické synchronizace (chrome.storage.sync)
  * a volitelného E2E šifrovaného trezoru API klíčů na stránce Nastavení PísařIO.
  */
+import { SYNC_PUSH_DEBOUNCE_MS } from "../core/defaults.js";
 import { validatePassphrase } from "../core/backup-crypto.js";
 import {
   clearCloudSyncData,
@@ -74,6 +75,67 @@ export function createSyncController({ getState, onSettingsReplaced, notify }) {
   const vaultFeedbackEl = document.getElementById("vault-feedback");
 
   let syncBusy = false;
+  let pendingPushTimer = null;
+  let pendingPush = false;
+  let activePushPromise = null;
+
+  function cancelPendingSyncPush() {
+    if (pendingPushTimer !== null) {
+      clearTimeout(pendingPushTimer);
+      pendingPushTimer = null;
+    }
+    pendingPush = false;
+  }
+
+  async function executeSyncPush() {
+    try {
+      // Předání null zajistí, že sync-manager načte nejčerstvější lokální stav pod SETTINGS_IO_LOCK
+      // a nepřepíše mezitím uložené změny z jiného kontextu (SW / druhá karta).
+      await pushSettingsToSync(null, { force: false });
+      await refreshOverview();
+    } catch (err) {
+      await refreshOverview();
+      notify(
+        `Lokálně uloženo, ale synchronizace selhala: ${err instanceof Error ? err.message : "Neznámá chyba"}`,
+        "error"
+      );
+    }
+  }
+
+  async function flushPendingSyncPush() {
+    if (pendingPushTimer !== null) {
+      clearTimeout(pendingPushTimer);
+      pendingPushTimer = null;
+    }
+    if (activePushPromise) {
+      await activePushPromise;
+    }
+    while (pendingPush) {
+      if (pendingPushTimer !== null) {
+        clearTimeout(pendingPushTimer);
+        pendingPushTimer = null;
+      }
+      pendingPush = false;
+      const run = executeSyncPush();
+      activePushPromise = run;
+      try {
+        await run;
+      } finally {
+        if (activePushPromise === run) {
+          activePushPromise = null;
+        }
+      }
+    }
+  }
+
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden") {
+      void flushPendingSyncPush();
+    }
+  });
+  window.addEventListener("pagehide", () => {
+    void flushPendingSyncPush();
+  });
 
   function renderOverview(overview) {
     if (!overview.available) {
@@ -156,10 +218,18 @@ export function createSyncController({ getState, onSettingsReplaced, notify }) {
     }
   }
 
-  async function runSyncAction(fn) {
+  async function runSyncAction(fn, { flushPending = true } = {}) {
     syncBusy = true;
     await refreshOverview();
     try {
+      if (flushPending) {
+        await flushPendingSyncPush();
+      } else {
+        cancelPendingSyncPush();
+        if (activePushPromise) {
+          await activePushPromise;
+        }
+      }
       return await fn();
     } finally {
       syncBusy = false;
@@ -223,7 +293,9 @@ export function createSyncController({ getState, onSettingsReplaced, notify }) {
 
   syncPushBtn.addEventListener("click", async () => {
     try {
-      await runSyncAction(() => pushSettingsToSync(getState(), { force: true }));
+      await runSyncAction(() => pushSettingsToSync(getState(), { force: true }), {
+        flushPending: false
+      });
       notify(
         "Místní konfigurace odeslána do synchronizace prohlížeče (bez API klíčů).",
         "success"
@@ -354,22 +426,21 @@ export function createSyncController({ getState, onSettingsReplaced, notify }) {
     }
   });
 
-  async function pushAfterLocalSave(settings) {
-    try {
-      await pushSettingsToSync(settings, { force: false });
-      await refreshOverview();
-    } catch (err) {
-      await refreshOverview();
-      notify(
-        `Lokálně uloženo, ale synchronizace selhala: ${err instanceof Error ? err.message : "Neznámá chyba"}`,
-        "error"
-      );
+  function pushAfterLocalSave() {
+    pendingPush = true;
+    if (pendingPushTimer !== null) {
+      clearTimeout(pendingPushTimer);
     }
+    pendingPushTimer = setTimeout(() => {
+      pendingPushTimer = null;
+      void flushPendingSyncPush();
+    }, SYNC_PUSH_DEBOUNCE_MS);
   }
 
   return {
     refreshOverview,
     pushAfterLocalSave,
+    flushPendingSyncPush,
     isSyncActionBusy: () => syncBusy
   };
 }

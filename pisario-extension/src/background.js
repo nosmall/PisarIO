@@ -1,23 +1,24 @@
 /**
  * Service Worker (Manifest V3) rozšíření PísařIO:
- * - dynamická DNR pravidla pro lokální/LAN Ollamu (vázaná na chrome.runtime.id, viz background-dnr.js)
+ * - session DNR pravidla pro lokální/LAN Ollamu (vázaná na chrome.runtime.id, viz background-dnr.js)
  * - dynamické kontextové menu a klávesová zkratka Alt+Q
  * - izolovaná síťová komunikace s AI API a správa běžících AbortControllerů
- * - router zpráv s validací odesílatele (viz background-guards.js)
+ * - router zpráv s validací odesílatele (viz background-guards.js, background-options.js)
  */
 import { LIMITS, READONLY_MODES, SHORTCUT_DOUBLE_TAP_MS, STORAGE_KEY } from "./core/defaults.js";
 import { normalizeShortcut, parseShortcut } from "./core/shortcuts.js";
 import { isRestrictedBrowserUrl, isUrlBlacklisted, normalizeDomainPattern } from "./core/domain-utils.js";
-import { PisarClientError, fetchProfileModels, testProfileConnection } from "./ai-client.js";
+import { PisarClientError } from "./ai-client.js";
 import { isTranslateTemplate } from "./core/translator.js";
 import { executeTemplateAction } from "./translator-client.js";
 import { MENU_OPTIONS_ID, MENU_TPL_PREFIX, rebuildContextMenus } from "./context-menus.js";
-import { ensureInitialized, getOnboardingState, getSettings, saveSettings } from "./storage.js";
-import { recordCompletionUsage, recordFailureUsage, recordUsageEvent } from "./usage-storage.js";
+import { ensureInitialized, getOnboardingState, getSettings, updateSettings } from "./storage.js";
+import { recordCompletionUsage, recordFailureUsage } from "./usage-storage.js";
 import { buildOverlayUsageSummary } from "./overlay-usage.js";
 import { handleSyncStorageChange, pullSettingsFromSync, pushSettingsToSync } from "./sync-manager.js";
 import { resolveActiveFrameId, sendMessageToFrame, syncContentIndexes } from "./background-content-sync.js";
-import { syncDynamicDnrRules } from "./background-dnr.js";
+import { ensureDnrSynced, purgeLegacyDynamicRules, syncDnrRules } from "./background-dnr.js";
+import { handleListModels, handleTestProfile, handleWizardSandboxRun } from "./background-options.js";
 import {
   MSG_BLACKLISTED,
   MSG_UNAUTHORIZED,
@@ -184,7 +185,7 @@ async function runTemplateOnTab(tab, templateId, { frameId = null, frameUrl = nu
   activeRequests.register(key, controller);
 
   try {
-    if (!isTranslateTemplate(template)) await syncDynamicDnrRules();
+    if (!isTranslateTemplate(template)) await ensureDnrSynced();
     await sendMessageToFrame(
       tab.id,
       targetFrameId,
@@ -266,7 +267,8 @@ async function initializeExtensionState() {
     // Synchronizace je volitelná; případná chyba nesmí zablokovat start rozšíření
   }
   // Každý krok je nezávislý: selhání jednoho nesmí zablokovat ostatní
-  await syncDynamicDnrRules().catch(() => {});
+  await purgeLegacyDynamicRules().catch(() => {});
+  await syncDnrRules().catch(() => {});
   await syncContentIndexes(getSettings, getNativeDefaultShortcut).catch(() => {});
   await rebuildContextMenus().catch(() => {});
 }
@@ -301,7 +303,7 @@ chrome.storage.onChanged.addListener((changes, areaName) => {
   if (areaName !== "local" || !changes?.[STORAGE_KEY]) {
     return;
   }
-  safeVoid(() => syncDynamicDnrRules());
+  safeVoid(() => syncDnrRules());
   safeVoid(() => syncContentIndexes(getSettings, getNativeDefaultShortcut));
   safeVoid(rebuildContextMenus);
 });
@@ -411,10 +413,16 @@ async function handleMutePillDomain(sender) {
     return { ok: false, error: "Nepodařilo se určit platnou doménu aktuální stránky." };
   }
 
-  const settings = await getSettings();
-  const currentHidden = Array.isArray(settings.pillHiddenDomains) ? settings.pillHiddenDomains : [];
-  const nextHidden = currentHidden.includes(domain) ? currentHidden : [...currentHidden, domain];
-  const saved = await saveSettings({ ...settings, pillHiddenDomains: nextHidden });
+  // Atomický zápis pod sdíleným zámkem; pushSettingsToSync běží mimo zámek a okamžitě (MV3 SW).
+  const saved = await updateSettings((settings) => {
+    const currentHidden = Array.isArray(settings.pillHiddenDomains)
+      ? settings.pillHiddenDomains
+      : [];
+    const nextHidden = currentHidden.includes(domain)
+      ? currentHidden
+      : [...currentHidden, domain];
+    return { ...settings, pillHiddenDomains: nextHidden };
+  });
   await syncContentIndexes(getSettings, getNativeDefaultShortcut);
   safeVoid(() => pushSettingsToSync(saved, { force: false }));
   return { ok: true, domain };
@@ -488,7 +496,7 @@ async function handleRerunPopover(message, sender, requestId) {
   activeRequests.register(key, controller);
 
   try {
-    if (!isTranslateTemplate(template)) await syncDynamicDnrRules();
+    if (!isTranslateTemplate(template)) await ensureDnrSynced();
     const completion = await executeTemplateAction(settings, template, sourceText, {
       signal: controller.signal,
       tryChromeLocal: createFrameChromeLocalRunner(sender.tab.id, frameId)
@@ -514,85 +522,6 @@ async function handleRerunPopover(message, sender, requestId) {
     return { ok: false, cancelled, error: errorMessage(err, "Zpracování selhalo.") };
   } finally {
     activeRequests.release(key, controller);
-  }
-}
-
-// --- Privilegované handlery VÝHRADNĚ pro interní stránku Nastavení (isOptionsSender) ---
-
-async function handleTestProfile(profile) {
-  await syncDynamicDnrRules(profile ? [profile] : []);
-  const result = await testProfileConnection(profile);
-  if (result?.ok) {
-    void recordUsageEvent({
-      profileId: profile?.id || "unsaved-profile",
-      profileName: profile?.name || "Testovaný profil",
-      model: result.model || profile?.model || "neznámý-model",
-      providerKind: result.providerKind,
-      templateId: "__connection_test__",
-      templateTitle: "Test spojení",
-      status: "ok",
-      usedFallback: false,
-      usage: result.usage ?? null,
-      latencyMs: result.latencyMs ?? 0
-    }).catch(() => {});
-  }
-  return result;
-}
-
-async function handleListModels(profile) {
-  try {
-    await syncDynamicDnrRules(profile ? [profile] : []);
-    return await fetchProfileModels(profile);
-  } catch (err) {
-    return { ok: false, models: [], error: errorMessage(err, "Nepodařilo se načíst seznam modelů.") };
-  }
-}
-
-async function handleWizardSandboxRun(message) {
-  let template = null;
-  try {
-    const text = String(message.text ?? "");
-    if (!text.trim()) {
-      return { ok: false, error: "Zadej prosím ukázkový text k vyzkoušení." };
-    }
-    if (text.length > LIMITS.MAX_WIZARD_SANDBOX_CHARS) {
-      return {
-        ok: false,
-        error: `Ukázkový text překračuje limit ${LIMITS.MAX_WIZARD_SANDBOX_CHARS} znaků.`
-      };
-    }
-
-    const settings = await getSettings();
-    const requestedId =
-      typeof message.templateId === "string" ? message.templateId.trim() : "";
-    template =
-      (requestedId ? settings.templates.find((tpl) => tpl.id === requestedId) : null) ??
-      settings.templates.find((tpl) => tpl.id === settings.defaultTemplateId) ??
-      settings.templates[0];
-
-    if (!template) {
-      return { ok: false, error: "Není dostupná žádná šablona pro vyzkoušení." };
-    }
-
-    if (!isTranslateTemplate(template)) await syncDynamicDnrRules();
-    const hasLocal =
-      message.chromeLocalResult && typeof message.chromeLocalResult === "object";
-    const completion = await executeTemplateAction(settings, template, text, {
-      tryChromeLocal: hasLocal ? async () => message.chromeLocalResult : null
-    });
-    logCompletionUsage(completion, template);
-    return {
-      ok: true,
-      result: completion.text,
-      outputFormat: completion.outputFormat,
-      profileName: completion.profileName,
-      usedFallback: completion.usedFallback,
-      googleTranslateUrl: completion.googleTranslateUrl || "",
-      latencyMs: completion.latencyMs
-    };
-  } catch (err) {
-    logFailureUsage(err, template);
-    return { ok: false, error: errorMessage(err, "Testovací zpracování selhalo.") };
   }
 }
 

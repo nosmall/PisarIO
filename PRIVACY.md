@@ -1,6 +1,6 @@
 # Zásady ochrany soukromí / Privacy Policy • PísařIO
 
-*Poslední aktualizace / Last updated: 2026-12-16 (v1.12.1)*
+*Poslední aktualizace / Last updated: 2026-12-16 (v1.12.2)*
 
 ---
 

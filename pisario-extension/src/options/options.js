@@ -8,7 +8,8 @@ import {
   USAGE_STATS_STORAGE_KEY
 } from "../core/defaults.js";
 import { normalizeBlacklist, normalizeSettings } from "../core/config-schema.js";
-import { getSettings, saveSettings } from "../storage.js";
+import { mergeTopLevelChanges } from "../core/settings-merge.js";
+import { getSettings, updateSettings } from "../storage.js";
 import { createProfilesController } from "./options-profiles.js";
 import { createTemplatesController } from "./options-templates.js";
 import { createStatsController } from "./options-stats.js";
@@ -34,9 +35,40 @@ const blacklistTextarea = document.getElementById("blacklist-textarea");
 const pillHiddenForm = document.getElementById("pill-hidden-domains-form");
 const pillHiddenTextarea = document.getElementById("pill-hidden-domains-textarea");
 
+const OWN_WRITE_TTL_MS = 5000;
+
 let currentSettings = null;
 let statusTimer = null;
-let localWriteDepth = 0;
+let writeQueue = Promise.resolve();
+let pendingWriteCount = 0;
+let resyncAfterWrites = false;
+// Otisky vlastních zápisů (JSON -> { count, timer }), aby storage.onChanged ignorovalo jen vlastní echo
+const ownWrites = new Map();
+
+function trackOwnWrite(normalizedSettings) {
+  const fingerprint = JSON.stringify(normalizedSettings);
+  const entry = ownWrites.get(fingerprint);
+  if (entry) {
+    entry.count += 1;
+    clearTimeout(entry.timer);
+    entry.timer = setTimeout(() => ownWrites.delete(fingerprint), OWN_WRITE_TTL_MS);
+  } else {
+    const timer = setTimeout(() => ownWrites.delete(fingerprint), OWN_WRITE_TTL_MS);
+    ownWrites.set(fingerprint, { count: 1, timer });
+  }
+  return fingerprint;
+}
+
+function untrackOwnWrite(fingerprint) {
+  const entry = ownWrites.get(fingerprint);
+  if (!entry) return false;
+  entry.count -= 1;
+  if (entry.count <= 0) {
+    clearTimeout(entry.timer);
+    ownWrites.delete(fingerprint);
+  }
+  return true;
+}
 
 function notify(message, variant = "success") {
   clearTimeout(statusTimer);
@@ -171,6 +203,7 @@ async function replaceLocalState(
   message,
   { triggerSyncPush = false, reselectEditors = false, variant = "success" } = {}
 ) {
+  await writeQueue;
   currentSettings = normalizeSettings(nextSettings);
   if (reselectEditors) {
     profilesCtrl.selectFirst();
@@ -181,31 +214,68 @@ async function replaceLocalState(
     notify(message, variant);
   }
   if (triggerSyncPush) {
-    await syncCtrl.pushAfterLocalSave(currentSettings);
+    syncCtrl.pushAfterLocalSave(currentSettings);
   } else {
     await syncCtrl.refreshOverview();
   }
 }
 
-async function persistAndRender(nextSettings, successMessage) {
-  localWriteDepth += 1;
-  try {
-    currentSettings = await saveSettings(nextSettings);
-    renderAll();
-    if (successMessage) {
-      notify(successMessage, "success");
+function persistAndRender(nextSettings, successMessage) {
+  // Synchronní zachycení výchozího stavu před zařazením do fronty (3-way merge F2.2)
+  const base = currentSettings;
+  const target = normalizeSettings(nextSettings);
+  pendingWriteCount += 1;
+  currentSettings = target;
+
+  const task = writeQueue.then(async () => {
+    let trackedFingerprint = null;
+    try {
+      const saved = await updateSettings((fresh) => {
+        const merged = normalizeSettings(mergeTopLevelChanges(base, target, fresh));
+        trackedFingerprint = trackOwnWrite(merged);
+        return merged;
+      });
+      pendingWriteCount = Math.max(0, pendingWriteCount - 1);
+      if (pendingWriteCount === 0) {
+        if (resyncAfterWrites) {
+          resyncAfterWrites = false;
+          const latest = await getSettings();
+          currentSettings = latest;
+          renderAll({ syncEditor: true });
+        } else {
+          currentSettings = saved;
+          renderAll();
+        }
+      }
+      if (successMessage) {
+        notify(successMessage, "success");
+      }
+      syncCtrl.pushAfterLocalSave(saved);
+      return true;
+    } catch (err) {
+      if (trackedFingerprint) {
+        untrackOwnWrite(trackedFingerprint);
+      }
+      pendingWriteCount = Math.max(0, pendingWriteCount - 1);
+      if (pendingWriteCount === 0) {
+        resyncAfterWrites = false;
+        try {
+          currentSettings = await getSettings();
+          renderAll({ syncEditor: true });
+        } catch {
+          // Při selhání obnovy ponech původní chybové hlášení
+        }
+      }
+      notify(
+        err instanceof Error ? err.message : "Nepodařilo se uložit nastavení.",
+        "error"
+      );
+      return false;
     }
-    await syncCtrl.pushAfterLocalSave(currentSettings);
-    return true;
-  } catch (err) {
-    notify(
-      err instanceof Error ? err.message : "Nepodařilo se uložit nastavení.",
-      "error"
-    );
-    return false;
-  } finally {
-    localWriteDepth = Math.max(0, localWriteDepth - 1);
-  }
+  });
+
+  writeQueue = task.then(() => {}, () => {});
+  return task;
 }
 
 blacklistForm.addEventListener("submit", async (evt) => {
@@ -251,9 +321,17 @@ chrome.storage.onChanged.addListener((changes, areaName) => {
     void statsCtrl.refresh();
   }
 
-  if (changes[STORAGE_KEY]?.newValue && localWriteDepth === 0) {
+  if (changes[STORAGE_KEY]?.newValue) {
     const nextNormalized = normalizeSettings(changes[STORAGE_KEY].newValue);
-    if (JSON.stringify(nextNormalized) !== JSON.stringify(currentSettings)) {
+    const fingerprint = JSON.stringify(nextNormalized);
+    if (untrackOwnWrite(fingerprint)) {
+      return;
+    }
+    if (pendingWriteCount > 0) {
+      resyncAfterWrites = true;
+      return;
+    }
+    if (fingerprint !== JSON.stringify(currentSettings)) {
       currentSettings = nextNormalized;
       renderAll({ syncEditor: true });
       if (
@@ -269,7 +347,7 @@ chrome.storage.onChanged.addListener((changes, areaName) => {
 function renderAppVersion() {
   const rawVersion = chrome.runtime?.getManifest?.()?.version;
   const version =
-    typeof rawVersion === "string" && rawVersion.trim() ? rawVersion.trim() : "1.12.1";
+    typeof rawVersion === "string" && rawVersion.trim() ? rawVersion.trim() : "1.12.2";
   const label = `v${version}`;
   if (appVersionBadgeEl) {
     appVersionBadgeEl.textContent = label;
