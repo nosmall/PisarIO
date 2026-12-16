@@ -301,6 +301,8 @@
   }
 
   function handleKeyDown(evt) {
+    // Syntetické události stránky (dispatchEvent) nesmí spouštět AI šablony
+    if (!evt.isTrusted) return;
     if (singleBySignature.size === 0 && doubleBySignature.size === 0) {
       return;
     }

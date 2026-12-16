@@ -385,7 +385,7 @@ export async function callProfileCompletion(
           if (meta?.usage) usage = meta.usage;
           if (meta?.model) resolvedModel = meta.model;
         },
-        createStreamError: (msg) => new PisarClientError(msg)
+        createStreamError: (msg, opts) => new PisarClientError(msg, opts)
       });
     } else {
       const payload = await response.json();

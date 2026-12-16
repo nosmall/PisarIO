@@ -1,4 +1,4 @@
-# PísařIO • Chrome Extension (v1.12.0)
+# PísařIO • Chrome Extension (v1.12.1)
 
 **PísařIO** je lehké, open-source a bezpečné rozšíření pro prohlížeče založené na Chromiu (Google Chrome, Edge, Brave, Vivaldi) postavené na **Manifest V3** zcela bez externích runtime závislostí a bundlerů. Umožňuje okamžitou korekturu gramatiky, stylistickou úpravu a obousměrný překlad textu přímo ve formulářích, moderních editorech (`contenteditable`) i na statických webových stránkách pomocí lokální **Ollamy / LM Studia** s automatickým **Fallback řetězcem** na **OpenRouter**.
 
@@ -41,13 +41,13 @@ Rozšíření je oficiálně publikováno v [**Google Chrome Web Store**](https:
 - **Plně automatické aktualizace** spravované přímo prohlížečem (bez jakýchkoliv externích skriptů či dotazů na pozadí).
 - Produkční balíček ověřený kontrolou Google Chrome Web Store.
 
-> **Poznámka k verzi:** Pokud v Chrome Web Store zrovna probíhá schvalování aktualizace na nejnovější vydání `v1.12.0`, můžeš si nejnovější verzi kdykoliv nainstalovat okamžitě přes Variantu B níže.
+> **Poznámka k verzi:** Pokud v Chrome Web Store zrovna probíhá schvalování aktualizace na nejnovější vydání `v1.12.1`, můžeš si nejnovější verzi kdykoliv nainstalovat okamžitě přes Variantu B níže.
 
 ### Varianta B – Ruční instalace z GitHub Releases (okamžitá nejnovější verze / Edge, Brave, Vivaldi)
 
 Funguje v prohlížečích **Google Chrome, Microsoft Edge, Brave, Vivaldi** a dalších založených na Chromiu (zabere méně než minutu):
 
-1. Stáhni poslední vydání: [**`pisario-github-v1.12.0.zip`**](https://github.com/nosmall/PisarIO/releases/download/v1.12.0/pisario-github-v1.12.0.zip) (všechna vydání a kontrolní součty `SHA256SUMS.txt` najdeš na [GitHub Releases](https://github.com/nosmall/PisarIO/releases)).
+1. Stáhni poslední vydání: [**`pisario-github-v1.12.1.zip`**](https://github.com/nosmall/PisarIO/releases/download/v1.12.1/pisario-github-v1.12.1.zip) (všechna vydání a kontrolní součty `SHA256SUMS.txt` najdeš na [GitHub Releases](https://github.com/nosmall/PisarIO/releases)).
 2. Rozbal ZIP archiv do stálé složky na disku (vznikne podsložka `pisario-extension` – po instalaci ji nemaž, prohlížeč z ní rozšíření načítá).
 3. V prohlížeči otevři adresu `chrome://extensions` (případně `edge://extensions`, `brave://extensions` nebo `vivaldi://extensions`) a vpravo nahoře zapni **Režim pro vývojáře** (*Developer mode*).
 4. Klikni na **Načíst rozbalené** (*Load unpacked*) a vyber rozbalenou složku **`pisario-extension`**. Po instalaci se automaticky otevře 5krokový Průvodce nastavením (rychlý překlad CZ ↔ EN bez AI funguje okamžitě).
@@ -78,8 +78,8 @@ node ./scripts/generate-store-assets.mjs
 ```
 
 Výstupy skriptů ve složce `dist/` (ignorována v Gitu):
-- `dist/pisario-webstore-v1.12.0.zip` – produkční balíček pro **Google Chrome Web Store** (kořenový `manifest.json` automaticky bez pole `"key"` a bez `_metadata/`).
-- `dist/pisario-github-v1.12.0.zip` + `dist/SHA256SUMS.txt` – přílohy pro **GitHub Release** (`v1.12.0`) se stabilním vývojářským `"key"`.
+- `dist/pisario-webstore-v1.12.1.zip` – produkční balíček pro **Google Chrome Web Store** (kořenový `manifest.json` automaticky bez pole `"key"` a bez `_metadata/`).
+- `dist/pisario-github-v1.12.1.zip` + `dist/SHA256SUMS.txt` – přílohy pro **GitHub Release** (`v1.12.1`) se stabilním vývojářským `"key"`.
 - `dist/store-assets/` – ikona obchodu `store-icon-128x128.png` (`96×96` + `16 px` průhledný okraj), 5× snímky obrazovky `1280×800` a propagační dlaždice `promo-small-440x280.png` ve striktním 24-bit RGB PNG formátu bez alfa kanálu.
 
 ---

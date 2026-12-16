@@ -140,7 +140,9 @@ export function createShortcutRecorder({
     pendingTap = { mods, modsKey, token, timestamp: now, timerId };
   }
 
-  function onNativeCommandMessage(message) {
+  function onNativeCommandMessage(message, sender) {
+    // Zprávu smí poslat jen vlastní Service Worker (ne content script v tabu ani cizí rozšíření)
+    if (sender?.id !== chrome.runtime.id || sender?.tab) return;
     if (!recording || message?.type !== "PISARIO_NATIVE_COMMAND_PRESSED") return;
     const parsed = parseShortcut(message.shortcut || "Alt+Q");
     if (!parsed) return;

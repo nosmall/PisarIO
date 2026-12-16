@@ -81,10 +81,10 @@ const CONTENT_CHROME_MOCK = `
   window.__PISARIO_TEST_BRIDGE__ = {
     sentMessages,
     clearSent() { sentMessages.length = 0; },
-    async dispatchRuntimeMessage(message) {
+    async dispatchRuntimeMessage(message, sender = { id: "test-ext-id" }) {
       let response;
       for (const fn of runtimeListeners) {
-        fn(message, { id: "test-ext-id" }, (res) => { response = res; });
+        fn(message, sender, (res) => { response = res; });
       }
       await new Promise((r) => setTimeout(r, 20));
       return response;
@@ -182,6 +182,34 @@ const contrastRatio = (el) => {
   return Number(((l1 + 0.05) / (l2 + 0.05)).toFixed(2));
 };
 `;
+
+/**
+ * Výraz pro přístup ke closed Shadow DOM overlaye. Reference žije jen v instanci overlaye
+ * (izolovaný svět content scriptu), proto se vyhodnocuje ve světě, kde běží content skripty
+ * (v page harnessu main world, u reálného MV3 rozšíření přes `evalIsolatedJson`).
+ */
+export const OVERLAY_SHADOW_EXPR = "globalThis.PisarContentBridge?.overlay?.shadow";
+
+const CDP_MODIFIERS = Object.freeze({ alt: 1, ctrl: 2, meta: 4, shift: 8 });
+
+/** Bitová maska modifikátorů pro CDP Input.dispatch* (např. `cdpModifiers({ alt: true })`). */
+export function cdpModifiers(flags = {}) {
+  return Object.entries(CDP_MODIFIERS).reduce((mask, [name, bit]) => (flags[name] ? mask | bit : mask), 0);
+}
+
+/** Důvěryhodný (isTrusted) stisk klávesy přes CDP: rawKeyDown + keyUp bez vložení znaku. */
+export async function cdpKey(send, { key, code, keyCode = 0, modifiers = 0, autoRepeat = false, keyUp = true }) {
+  const base = { key, code, modifiers, windowsVirtualKeyCode: keyCode, nativeVirtualKeyCode: keyCode };
+  await send("Input.dispatchKeyEvent", { type: "rawKeyDown", autoRepeat, ...base });
+  if (keyUp) await send("Input.dispatchKeyEvent", { type: "keyUp", ...base });
+}
+
+/** Důvěryhodné uvolnění myši (pointerup/mouseup) bez stisku, takže nezruší programový výběr. */
+export async function cdpPointerUp(send, x, y) {
+  const pt = { x: Math.round(x), y: Math.round(y) };
+  await send("Input.dispatchMouseEvent", { type: "mouseMoved", ...pt });
+  await send("Input.dispatchMouseEvent", { type: "mouseReleased", ...pt, button: "left", clickCount: 1 });
+}
 
 export async function startPageTestServer(extRoot) {
   const root = path.resolve(extRoot);

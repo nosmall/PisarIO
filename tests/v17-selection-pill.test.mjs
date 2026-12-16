@@ -38,6 +38,7 @@ import {
 } from "./helpers/cdp-options-harness.mjs";
 import {
   CONTRAST_HELPER_FN,
+  cdpPointerUp,
   launchTestPageSession,
   startPageTestServer
 } from "./helpers/cdp-page-harness.mjs";
@@ -69,7 +70,7 @@ async function waitForShadowElement(session, selector, timeoutMs = 1500) {
   return session.evalJson(`(async () => {
     const deadline = Date.now() + ${timeoutMs};
     while (Date.now() < deadline) {
-      const el = document.getElementById("pisario-root")?.shadowRoot?.querySelector(${JSON.stringify(selector)});
+      const el = globalThis.PisarContentBridge?.overlay?.shadow?.querySelector(${JSON.stringify(selector)});
       if (el) {
         const r = el.getBoundingClientRect();
         if (r.width > 0 && r.height > 0) {
@@ -106,7 +107,7 @@ async function resetPageState(session, nextPillIndex = null) {
 }
 
 async function selectNodeRangeAndPointerUp(session, elId, start, end, { focusFirst = false } = {}) {
-  return session.evalJson(`(() => {
+  const info = await session.evalJson(`(() => {
     const el = document.getElementById(${JSON.stringify(elId)});
     if (${Boolean(focusFirst)}) el.focus();
     const range = document.createRange();
@@ -117,39 +118,37 @@ async function selectNodeRangeAndPointerUp(session, elId, start, end, { focusFir
     sel.addRange(range);
     const rects = [...range.getClientRects()].filter((r) => r.width > 0 && r.height > 0);
     const rect = rects[rects.length - 1] || range.getBoundingClientRect();
-    el.dispatchEvent(new PointerEvent("pointerup", {
-      bubbles: true,
-      clientX: Math.round(rect.right),
-      clientY: Math.round(rect.bottom)
-    }));
     return {
       selectedText: sel.toString(),
       selRect: { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom }
     };
   })()`);
+  // Důvěryhodný (isTrusted) pointerup přes CDP, synthetic dispatchEvent pilulka ignoruje
+  await cdpPointerUp(session.send, info.selRect.right, info.selRect.bottom);
+  return info;
 }
 
 async function selectControlAndPointerUp(session, elId, start, end, { alsoKeyup = false } = {}) {
-  await session.evalJson(`(() => {
+  const pt = await session.evalJson(`(() => {
     const el = document.getElementById(${JSON.stringify(elId)});
     el.focus();
     el.setSelectionRange(${start}, ${end});
     const r = el.getBoundingClientRect();
-    el.dispatchEvent(new PointerEvent("pointerup", {
-      bubbles: true,
-      clientX: Math.round(r.left + 100),
-      clientY: Math.round(r.top + 18)
-    }));
-    if (${Boolean(alsoKeyup)}) {
-      el.dispatchEvent(new KeyboardEvent("keyup", { key: "Shift", bubbles: true }));
-    }
+    return { x: r.left + 100, y: r.top + 18 };
   })()`);
+  await cdpPointerUp(session.send, pt.x, pt.y);
+  if (alsoKeyup) {
+    // Shift keyup bez keyDown (keyDown by v poli nezměnil výběr, ale držíme původní sémantiku testu)
+    await session.send("Input.dispatchKeyEvent", {
+      type: "keyUp", key: "Shift", code: "ShiftLeft", windowsVirtualKeyCode: 16, nativeVirtualKeyCode: 16
+    });
+  }
 }
 
 async function isTriggerPresentAfterWait(session, waitMs = 260) {
   return session.evalJson(`(async () => {
     await new Promise((r) => setTimeout(r, ${waitMs}));
-    const shadow = document.getElementById("pisario-root")?.shadowRoot;
+    const shadow = globalThis.PisarContentBridge?.overlay?.shadow;
     return Boolean(shadow?.querySelector(".pisario-sel-trigger") || shadow?.querySelector(".pisario-sel-menu"));
   })()`);
 }
@@ -321,7 +320,7 @@ describe(
       assert.equal(triggerState.found, true, "Po označení textu v #demo-p1 se má zobrazit .pisario-sel-trigger");
 
       const triggerAudit = await pageSession.evalJson(`(() => {
-        const btn = document.getElementById("pisario-root")?.shadowRoot?.querySelector(".pisario-sel-trigger");
+        const btn = globalThis.PisarContentBridge?.overlay?.shadow?.querySelector(".pisario-sel-trigger");
         const svg = btn?.querySelector("svg");
         return {
           hasSvg: Boolean(svg),
@@ -347,7 +346,7 @@ describe(
       assert.equal((await waitForShadowElement(pageSession, ".pisario-sel-menu", 1000)).found, true);
 
       const menuAudit = await pageSession.evalJson(`(() => {
-        const shadow = document.getElementById("pisario-root")?.shadowRoot;
+        const shadow = globalThis.PisarContentBridge?.overlay?.shadow;
         return {
           selectionAfterClick: window.getSelection()?.toString() || "",
           items: [...(shadow?.querySelectorAll(".pisario-sel-item") || [])].map((el) => ({
@@ -371,7 +370,7 @@ describe(
 
       const afterItem = await pageSession.evalJson(`(async () => {
         await new Promise((r) => setTimeout(r, 40));
-        const shadow = document.getElementById("pisario-root")?.shadowRoot;
+        const shadow = globalThis.PisarContentBridge?.overlay?.shadow;
         const extracted = await window.__PISARIO_TEST_BRIDGE__.dispatchRuntimeMessage({
           type: "PISARIO_EXTRACT_CONTEXT",
           requestId: "req-pill-p1",
@@ -489,7 +488,7 @@ describe(
         const ratios = await pageSession.evalJson(`(async () => {
           await new Promise((r) => setTimeout(r, 30));
           ${CONTRAST_HELPER_FN}
-          const shadow = document.getElementById("pisario-root").shadowRoot;
+          const shadow = globalThis.PisarContentBridge.overlay.shadow;
           return {
             menu: contrastRatio(shadow.querySelector(".pisario-sel-menu")),
             items: [...shadow.querySelectorAll(".pisario-sel-item")].map((el) => contrastRatio(el)),
@@ -513,7 +512,7 @@ describe(
       await pageSession.send("Input.dispatchKeyEvent", { type: "keyUp", ...escKey });
       const afterEsc = await pageSession.evalJson(`(async () => {
         await new Promise((r) => setTimeout(r, 40));
-        const shadow = document.getElementById("pisario-root")?.shadowRoot;
+        const shadow = globalThis.PisarContentBridge?.overlay?.shadow;
         return {
           closed: !shadow?.querySelector(".pisario-sel-trigger") && !shadow?.querySelector(".pisario-sel-menu"),
           selection: window.getSelection()?.toString() || ""
@@ -529,7 +528,7 @@ describe(
       await clickShadowElement(pageSession, ".pisario-sel-settings-btn");
       const afterSettings = await pageSession.evalJson(`(async () => {
         await new Promise((r) => setTimeout(r, 40));
-        const shadow = document.getElementById("pisario-root")?.shadowRoot;
+        const shadow = globalThis.PisarContentBridge?.overlay?.shadow;
         return {
           sent: window.__PISARIO_TEST_BRIDGE__.sentMessages,
           closed: !shadow?.querySelector(".pisario-sel-menu") && !shadow?.querySelector(".pisario-sel-trigger")
@@ -546,7 +545,7 @@ describe(
       assert.equal((await waitForShadowElement(pageSession, ".pisario-toast", 1000)).found, true);
 
       const afterMute = await pageSession.evalJson(`(() => {
-        const shadow = document.getElementById("pisario-root")?.shadowRoot;
+        const shadow = globalThis.PisarContentBridge?.overlay?.shadow;
         return {
           sent: window.__PISARIO_TEST_BRIDGE__.sentMessages,
           closed: !shadow?.querySelector(".pisario-sel-menu") && !shadow?.querySelector(".pisario-sel-trigger"),

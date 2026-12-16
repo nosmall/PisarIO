@@ -34,6 +34,8 @@
   }
 
   function captureRightClickSnapshot(event) {
+    // Snapshot smí vzniknout jen z reálného pravého kliku uživatele
+    if (!event.isTrusted) return;
     const target = event.target instanceof Element ? event.target : null;
     const active = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const selection = window.getSelection();
@@ -549,8 +551,9 @@
     openReadingPopover(ctx, payload);
   }
 
-  chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
-    if (!message?.type) return false;
+  chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+    // Přijímáme výhradně zprávy z vlastního rozšíření
+    if (sender?.id !== chrome.runtime.id || !message?.type) return false;
 
     if (message.type === "PISARIO_SHOW_TOAST") {
       overlay.showToast({

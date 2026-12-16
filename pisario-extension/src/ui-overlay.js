@@ -144,16 +144,11 @@
 
     ensureRoot() {
       if (this.host && this.host.isConnected && this.shadow) return this.shadow;
-      const existing = document.getElementById(ROOT_ID);
-      if (existing && existing.shadowRoot) {
-        this.host = existing;
-        this.shadow = existing.shadowRoot;
-        return this.shadow;
-      }
-
+      // Cizí #pisario-root (např. podvržený stránkou) nikdy nepřebíráme; closed shadow drží
+      // referenci jen v této instanci (izolovaný svět), stránka ji přes host.shadowRoot nezíská.
       const host = document.createElement("div");
       host.id = ROOT_ID;
-      const shadow = host.attachShadow({ mode: "open" });
+      const shadow = host.attachShadow({ mode: "closed" });
       const styleEl = document.createElement("style");
       styleEl.textContent = globalThis.PISARIO_OVERLAY_STYLES || "";
       shadow.appendChild(styleEl);
@@ -277,7 +272,7 @@
       this.positionElement(pill, anchorRect, { preferAbove: true });
 
       const onEsc = (evt) => {
-        if (evt.key !== "Escape") return;
+        if (!evt.isTrusted || evt.key !== "Escape") return;
         evt.preventDefault();
         evt.stopPropagation();
         cancel();

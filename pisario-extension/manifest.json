@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "PísařIO",
   "short_name": "PísařIO",
-  "version": "1.12.0",
+  "version": "1.12.1",
   "homepage_url": "https://github.com/nosmall/pisario",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA0Sz8vSpEuqZVuZZwXA5E2twEHY2VkgeRjcPE7RF2xf+IPUS6MVFN2kwHwXV1jYPe7VJ7cV3WEFZVaQIWuCWoTidBK2xQk0k056z6YDkBmVgE14fsyoKnnYyDOT+uVKc188aME77VhkNAYJ6YIoI/2ckt+SJblpth9b77x2/7Olkh4Ansj97xd3KtkaKbqztbiVE/CPTiNqVuN8EG7DhCORU/9Li1d1QonUIGeF3piWUzc6xHcp79S+wnojHUlX+HYegvHnTElTOCCanjT3DvQ75DtQNmLJHRTN5a5IS98dIte4XBSHAYjcuwHDXfANmpiURkLlpO485a4/kE33GZTwIDAQAB",
   "description": "AI korektor gramatiky, stylistiky a překladač s vlastními šablonami. Podporuje lokální modely (Ollama, LM Studio) i OpenRouter.",

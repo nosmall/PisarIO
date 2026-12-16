@@ -380,11 +380,23 @@ async function attachAndOpenOptionsPage({
       }
     });
 
-    const evalJson = async (expression) => {
+    // Izolované světy content scriptů rozšíření (closed Shadow DOM je dosažitelný jen odsud)
+    const isolatedContexts = new Map();
+    pageClient.on("Runtime.executionContextCreated", ({ context } = {}) => {
+      if (context?.auxData?.type !== "isolated") return;
+      isolatedContexts.set(context.id, { frameId: context.auxData.frameId, origin: context.origin || "" });
+    });
+    pageClient.on("Runtime.executionContextDestroyed", (params) => {
+      isolatedContexts.delete(params?.executionContextId);
+    });
+    pageClient.on("Runtime.executionContextsCleared", () => isolatedContexts.clear());
+
+    const evalJson = async (expression, contextId = undefined) => {
       const res = await pageClient.send("Runtime.evaluate", {
         expression,
         awaitPromise: true,
-        returnByValue: true
+        returnByValue: true,
+        ...(contextId === undefined ? {} : { contextId })
       });
       if (res.exceptionDetails) {
         throw new Error(
@@ -394,6 +406,22 @@ async function attachAndOpenOptionsPage({
         );
       }
       return res.result?.value;
+    };
+
+    /** Vyhodnotí výraz v izolovaném světě content scriptu rozšíření v hlavním rámu stránky. */
+    const evalIsolatedJson = async (expression, timeoutMs = OPTIONS_INIT_TIMEOUT_MS) => {
+      const extOrigin = extraMeta.extensionId ? `chrome-extension://${extraMeta.extensionId}` : "";
+      const deadline = Date.now() + timeoutMs;
+      while (Date.now() < deadline) {
+        const { frameTree } = await pageClient.send("Page.getFrameTree");
+        for (const [id, ctx] of isolatedContexts) {
+          if (ctx.frameId === frameTree.frame.id && (!extOrigin || ctx.origin === extOrigin)) {
+            return evalJson(expression, id);
+          }
+        }
+        await new Promise((r) => setTimeout(r, 25));
+      }
+      throw new Error("Nenalezen izolovaný svět content scriptu rozšíření v hlavním rámu.");
     };
 
     await pageClient.send("Page.enable");
@@ -424,6 +452,7 @@ async function attachAndOpenOptionsPage({
       ...extraMeta,
       send: pageClient.send,
       evalJson,
+      evalIsolatedJson,
       async setViewportAndTheme({ width = 1280, height = 900, colorScheme = "light" } = {}) {
         await pageClient.send("Emulation.setDeviceMetricsOverride", {
           width,

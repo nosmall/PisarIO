@@ -269,7 +269,7 @@ chrome.storage.onChanged.addListener((changes, areaName) => {
 function renderAppVersion() {
   const rawVersion = chrome.runtime?.getManifest?.()?.version;
   const version =
-    typeof rawVersion === "string" && rawVersion.trim() ? rawVersion.trim() : "1.12.0";
+    typeof rawVersion === "string" && rawVersion.trim() ? rawVersion.trim() : "1.12.1";
   const label = `v${version}`;
   if (appVersionBadgeEl) {
     appVersionBadgeEl.textContent = label;

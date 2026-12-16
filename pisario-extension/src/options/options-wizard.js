@@ -440,7 +440,7 @@ export function createWizardController({ getState, onSave, onSettingsReplaced, n
         }
       } else {
         const prevLocal = profiles.find((p) => p.id === aiDraft.primaryId);
-        const savedLocal = { ...(prevLocal || cfg), id: aiDraft.primaryId, name: aiDraft.primaryName || prevLocal?.name || cfg.name, baseUrl: check.normalizedUrl, model: aiDraft.primaryModel.trim(), apiKey: key, connectTimeoutMs: cfg.connectTimeoutMs, firstByteTimeoutMs: cfg.firstByteTimeoutMs, reasoningEffort: prevLocal?.reasoningEffort ?? PROFILE_PRESETS.ollama.reasoningEffort, denyDataCollection: prevLocal?.denyDataCollection ?? true, enabled: true };
+        const savedLocal = { ...(prevLocal || cfg), id: aiDraft.primaryId, name: aiDraft.primaryName || prevLocal?.name || cfg.name, baseUrl: check.normalizedUrl, model: aiDraft.primaryModel.trim(), apiKey: key, connectTimeoutMs: prevLocal?.connectTimeoutMs ?? cfg.connectTimeoutMs, firstByteTimeoutMs: prevLocal?.firstByteTimeoutMs ?? cfg.firstByteTimeoutMs, reasoningEffort: prevLocal?.reasoningEffort ?? PROFILE_PRESETS.ollama.reasoningEffort, denyDataCollection: prevLocal?.denyDataCollection ?? true, enabled: true };
         profiles = upsert(profiles, savedLocal, Boolean(prevLocal));
         fallbackChain = [savedLocal.id, ...fallbackChain.filter((id) => id !== savedLocal.id)];
         const backupKey = aiDraft.backupKey.trim();

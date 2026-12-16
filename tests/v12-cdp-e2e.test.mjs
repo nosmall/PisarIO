@@ -30,6 +30,8 @@ import {
 } from "./helpers/cdp-options-harness.mjs";
 import {
   CONTRAST_HELPER_FN,
+  cdpKey,
+  cdpModifiers,
   launchTestPageSession,
   startPageTestServer
 } from "./helpers/cdp-page-harness.mjs";
@@ -156,12 +158,6 @@ describe(
         document.getElementById("btn-open-wizard").click();
         await new Promise((r) => setTimeout(r, 50));
         const reopenedVisible = !root.hidden && getComputedStyle(root).display === "flex";
-        document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
-        await new Promise((r) => setTimeout(r, 50));
-        const closedByEsc = root.hidden && getComputedStyle(root).display === "none";
-
-        document.querySelector('.tab-btn[data-tab="templates"]').click();
-        const kbdBadges = [...document.querySelectorAll("#templates-list kbd")].map((k) => k.textContent);
 
         return {
           inputVal,
@@ -173,11 +169,21 @@ describe(
           onboardingCompleted: Boolean(onboarding?.completed),
           shortcutIndex,
           indexRaw: JSON.stringify(shortcutIndex),
-          reopenedVisible,
-          closedByEsc,
-          kbdBadges
+          reopenedVisible
         };
       })()`);
+
+      // Důvěryhodný Escape přes CDP (místo syntetického dispatchEvent)
+      await cdpKey(extSession.send, { key: "Escape", code: "Escape", keyCode: 27 });
+      Object.assign(wizardFlow, await extSession.evalJson(`(async () => {
+        await new Promise((r) => setTimeout(r, 50));
+        const root = document.getElementById("wizard-root");
+        const closedByEsc = root.hidden && getComputedStyle(root).display === "none";
+
+        document.querySelector('.tab-btn[data-tab="templates"]').click();
+        const kbdBadges = [...document.querySelectorAll("#templates-list kbd")].map((k) => k.textContent);
+        return { closedByEsc, kbdBadges };
+      })()`));
 
       assert.equal(wizardFlow.inputVal, "Alt+C+C");
       assert.match(wizardFlow.step4Summary, /Alt\+C\+C/);
@@ -221,49 +227,43 @@ describe(
     });
 
     it("spouští Alt+C+C oběma způsoby stisku a blokuje falešné spuštění z českého AltGr i repeat", async () => {
-      const res = await pageSession.evalJson(`(async () => {
-        const bridge = window.__PISARIO_TEST_BRIDGE__;
-        bridge.clearSent();
+      // Důvěryhodné (isTrusted) stisky přes CDP Input.dispatchKeyEvent; syntetické dispatchEvent listener ignoruje
+      const send = pageSession.send;
+      const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+      const sentTemplates = () => pageSession.evalJson(`window.__PISARIO_TEST_BRIDGE__.sentMessages.map((m) => m.templateId)`);
+      const ALT = cdpModifiers({ alt: true });
+      const CTRL_ALT = cdpModifiers({ ctrl: true, alt: true });
+      const altC = (extra = {}) => cdpKey(send, { key: "c", code: "KeyC", keyCode: 67, modifiers: ALT, ...extra });
+      await pageSession.evalJson(`window.__PISARIO_TEST_BRIDGE__.clearSent()`);
 
-        const fireKey = (opts) => {
-          const evt = new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...opts });
-          if (opts.altGraph) {
-            Object.defineProperty(evt, "getModifierState", {
-              value: (mod) => mod === "AltGraph"
-            });
-          }
-          window.dispatchEvent(evt);
-        };
+      // 1. Český AltGr (klávesa AltGraph i emulovaný Ctrl+Alt na Windows) -> NESMÍ spustit nic
+      await cdpKey(send, { key: "AltGraph", code: "AltRight", keyCode: 18, modifiers: CTRL_ALT, keyUp: false });
+      await cdpKey(send, { key: "&", code: "KeyC", keyCode: 67, modifiers: CTRL_ALT });
+      await cdpKey(send, { key: "&", code: "KeyC", keyCode: 67, modifiers: CTRL_ALT });
+      await cdpKey(send, { key: "AltGraph", code: "AltRight", keyCode: 18, modifiers: 0 });
+      const afterAltGr = (await sentTemplates()).length;
 
-        // 1. Český AltGr (AltGraph i emulovaný Ctrl+Alt na Windows) -> NESMÍ spustit nic
-        fireKey({ code: "KeyC", key: "&", ctrlKey: true, altKey: true, altGraph: true });
-        fireKey({ code: "KeyC", key: "&", ctrlKey: true, altKey: true, altGraph: true });
-        fireKey({ code: "KeyC", key: "&", ctrlKey: true, altKey: true });
-        fireKey({ code: "KeyC", key: "&", ctrlKey: true, altKey: true });
-        const afterAltGr = bridge.sentMessages.length;
+      // 2. Držená klávesa (autoRepeat -> event.repeat) -> NESMÍ spustit double-tap
+      await altC();
+      await altC({ autoRepeat: true });
+      const afterRepeat = (await sentTemplates()).length;
 
-        // 2. Držená klávesa (repeat: true) -> NESMÍ spustit double-tap
-        fireKey({ code: "KeyC", key: "c", altKey: true });
-        fireKey({ code: "KeyC", key: "c", altKey: true, repeat: true });
-        const afterRepeat = bridge.sentMessages.length;
+      // 3. Reálný double-tap Alt+C+C (držený Alt) -> MUSÍ spustit translate-smart-cz-en
+      await sleep(480);
+      await altC();
+      await sleep(80);
+      await altC();
+      const afterHeldAlt = await sentTemplates();
 
-        // 3. Reálný double-tap Alt+C+C (držený Alt) -> MUSÍ spustit translate-smart-cz-en
-        await new Promise((r) => setTimeout(r, 480));
-        fireKey({ code: "KeyC", key: "c", altKey: true });
-        await new Promise((r) => setTimeout(r, 80));
-        fireKey({ code: "KeyC", key: "c", altKey: true });
-        const afterHeldAlt = bridge.sentMessages.map((m) => m.templateId);
+      // 4. Reálný double-tap Alt+C+C (2× celá kombinace s mezistiskem AltLeft) -> MUSÍ spustit znovu
+      await altC();
+      await sleep(40);
+      await cdpKey(send, { key: "Alt", code: "AltLeft", keyCode: 18, modifiers: ALT });
+      await sleep(40);
+      await altC();
+      const afterTwoCombos = await sentTemplates();
 
-        // 4. Reálný double-tap Alt+C+C (2× celá kombinace s mezistiskem AltLeft) -> MUSÍ spustit znovu
-        fireKey({ code: "KeyC", key: "c", altKey: true });
-        await new Promise((r) => setTimeout(r, 40));
-        fireKey({ code: "AltLeft", key: "Alt", altKey: true });
-        await new Promise((r) => setTimeout(r, 40));
-        fireKey({ code: "KeyC", key: "c", altKey: true });
-        const afterTwoCombos = bridge.sentMessages.map((m) => m.templateId);
-
-        return { afterAltGr, afterRepeat, afterHeldAlt, afterTwoCombos };
-      })()`);
+      const res = { afterAltGr, afterRepeat, afterHeldAlt, afterTwoCombos };
 
       assert.equal(res.afterAltGr, 0, "Český AltGr nesmí způsobit falešné spuštění zkratky");
       assert.equal(res.afterRepeat, 0, "event.repeat nesmí vyvolat double-tap");
@@ -304,7 +304,7 @@ describe(
           ]
         });
 
-        const shadow = document.getElementById("pisario-root")?.shadowRoot;
+        const shadow = globalThis.PisarContentBridge?.overlay?.shadow;
         const card = shadow?.querySelector(".pisario-popover");
         const header = shadow?.querySelector(".pisario-popover-header");
         const brand = shadow?.querySelector(".pisario-brand");
@@ -364,7 +364,7 @@ describe(
       });
 
       const afterDrag = await pageSession.evalJson(`(() => {
-        const shadow = document.getElementById("pisario-root").shadowRoot;
+        const shadow = globalThis.PisarContentBridge.overlay.shadow;
         const card = shadow.querySelector(".pisario-popover");
         const pinBtn = shadow.querySelector(".pisario-pin-btn");
         const rect = card.getBoundingClientRect();
@@ -402,7 +402,7 @@ describe(
       });
 
       const stillOpenWhenPinned = await pageSession.evalJson(`(() => {
-        const shadow = document.getElementById("pisario-root").shadowRoot;
+        const shadow = globalThis.PisarContentBridge.overlay.shadow;
         const open = Boolean(shadow.querySelector(".pisario-popover"));
         shadow.querySelector(".pisario-pin-btn")?.click();
         return open;
@@ -414,7 +414,7 @@ describe(
         await pageSession.setColorScheme(theme);
         const overlayContrast = await pageSession.evalJson(`(() => {
           ${CONTRAST_HELPER_FN}
-          const shadow = document.getElementById("pisario-root").shadowRoot;
+          const shadow = globalThis.PisarContentBridge.overlay.shadow;
           return {
             fallbackBadge: contrastRatio(shadow.querySelector(".pisario-badge-fallback")),
             brand: contrastRatio(shadow.querySelector(".pisario-brand")),
@@ -443,7 +443,7 @@ describe(
       });
 
       const closedAfterUnpin = await pageSession.evalJson(`(() => {
-        const shadow = document.getElementById("pisario-root").shadowRoot;
+        const shadow = globalThis.PisarContentBridge.overlay.shadow;
         return !shadow.querySelector(".pisario-popover");
       })()`);
       assert.equal(closedAfterUnpin, true, "Odepnutá bublina se má zavřít kliknutím mimo");
@@ -494,7 +494,7 @@ describe(
           availableTemplates: [{ id: "translate-smart-cz-en", title: "Přeložit (CZ ↔ EN)", isDefault: false }]
         });
         const multiSpan = document.querySelector("span.pisario-inline-replaced[data-pisario-inline-id]");
-        const multiBubbleOpened = Boolean(document.getElementById("pisario-root")?.shadowRoot?.querySelector(".pisario-popover"));
+        const multiBubbleOpened = Boolean(globalThis.PisarContentBridge?.overlay?.shadow?.querySelector(".pisario-popover"));
         const multiReplacedText = multiSpan ? multiSpan.textContent : "";
         if (multiSpan) {
           window.PisarInlineReplace.restoreInlineReplacement(multiSpan);
@@ -535,7 +535,7 @@ describe(
 
         span.click();
         await new Promise((r) => setTimeout(r, 30));
-        const shadow = document.getElementById("pisario-root").shadowRoot;
+        const shadow = globalThis.PisarContentBridge.overlay.shadow;
         const toolbar = shadow.querySelector(".pisario-inline-toolbar");
         const toolbarButtons = toolbar
           ? [...toolbar.querySelectorAll("button")].map((b) => b.textContent)

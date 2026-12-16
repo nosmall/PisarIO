@@ -474,7 +474,7 @@ describe(
         };
 
         await openPop("req-pop-off", null, "Nástroje umělé inteligence pomáhají týmům každý den psát srozumitelnější zprávy.");
-        const shadow = document.getElementById("pisario-root").shadowRoot;
+        const shadow = globalThis.PisarContentBridge.overlay.shadow;
         const off = {
           hasPopover: Boolean(shadow.querySelector(".pisario-popover")),
           hasUsageBadge: Boolean(shadow.querySelector(".pisario-badge-usage, [data-pisario-usage]"))
@@ -519,7 +519,7 @@ describe(
         await pageSession.setColorScheme(scheme);
         const ratio = await pageSession.evalJson(`(() => {
           ${CONTRAST_HELPER_FN}
-          const b = document.getElementById("pisario-root").shadowRoot.querySelector(".pisario-badge-usage");
+          const b = globalThis.PisarContentBridge.overlay.shadow.querySelector(".pisario-badge-usage");
           return b ? contrastRatio(b) : 0;
         })()`);
         assert.ok(ratio >= 4.5, `Kontrast .pisario-badge-usage (${scheme}): ${ratio}`);
@@ -538,7 +538,7 @@ describe(
           msg?.type === "PISARIO_RERUN_POPOVER" && queue.length > 0 ? queue.shift() : origSend(msg);
 
         try {
-          const shadow = document.getElementById("pisario-root").shadowRoot;
+          const shadow = globalThis.PisarContentBridge.overlay.shadow;
           const select = shadow.querySelector(".pisario-select");
           const out = [];
           for (const tplId of ["writing-assistant", "translate-smart-cz-en", "quick-translate-cz-en"]) {
@@ -599,7 +599,7 @@ describe(
             { id: "writing-assistant", title: "Psaní – úprava a doplnění", isDefault: true }
           ]
         });
-        const shadow = document.getElementById("pisario-root").shadowRoot;
+        const shadow = globalThis.PisarContentBridge.overlay.shadow;
         const inlineToastText = shadow.querySelector(".pisario-toast")?.textContent || "";
         p2.querySelector("span.pisario-inline-replaced").click();
         await new Promise((r) => setTimeout(r, 40));
@@ -634,7 +634,7 @@ describe(
             ? { ok: true, result: "Přeformulovaný odstavec z lokální Ollamy.", templateId: msg.templateId, profileName: "Lokální Ollama", usedFallback: false, usageSummary: ${JSON.stringify(rerunLocal)} }
             : origSend(msg);
         try {
-          const shadow = document.getElementById("pisario-root").shadowRoot;
+          const shadow = globalThis.PisarContentBridge.overlay.shadow;
           [...shadow.querySelectorAll(".pisario-inline-toolbar button")].find((b) => b.textContent.includes("V bublině")).click();
           await new Promise((r) => setTimeout(r, 40));
           const popoverBadgeBefore = shadow.querySelector(".pisario-popover .pisario-badge-usage")?.textContent || "";
@@ -682,7 +682,7 @@ describe(
       const editRes = await pageSession.evalJson(`(async () => {
         const ta = document.getElementById("demo-textarea");
         const ce = document.getElementById("demo-ce");
-        const shadow = () => document.getElementById("pisario-root")?.shadowRoot;
+        const shadow = () => globalThis.PisarContentBridge?.overlay?.shadow;
         const runOnTextarea = async (reqId, initialVal, result, opts = {}) => {
           window.PisarContentBridge.overlay.hideToast();
           ta.value = initialVal;

@@ -18,6 +18,7 @@ import {
   findChromiumBinary,
   launchUnpackedExtensionOptionsSession
 } from "./helpers/cdp-options-harness.mjs";
+import { OVERLAY_SHADOW_EXPR, cdpKey, cdpModifiers } from "./helpers/cdp-page-harness.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const EXT_ROOT = path.resolve(__dirname, "..", "pisario-extension");
@@ -42,10 +43,11 @@ async function dispatchClick(session, x, y) {
 }
 
 async function waitForShadow(session, selector, timeoutMs = 2000) {
-  return session.evalJson(`(async () => {
+  // Closed Shadow DOM: reference je jen v izolovaném světě content scriptu rozšíření
+  return session.evalIsolatedJson(`(async () => {
     const deadline = Date.now() + ${timeoutMs};
     while (Date.now() < deadline) {
-      const el = document.getElementById("pisario-root")?.shadowRoot?.querySelector(${JSON.stringify(selector)});
+      const el = ${OVERLAY_SHADOW_EXPR}?.querySelector(${JSON.stringify(selector)});
       if (el) {
         const r = el.getBoundingClientRect();
         if (r.width > 0 && r.height > 0) {
@@ -184,8 +186,8 @@ describe(
       assert.equal(menuBefore.found, true, "Menu pilulky se má otevřít.");
 
       // 2. Ověření větší šířky a kompaktní výšky hlavičky, položek i patičky
-      const metrics = await extSession.evalJson(`(() => {
-        const shadow = document.getElementById("pisario-root").shadowRoot;
+      const metrics = await extSession.evalIsolatedJson(`(() => {
+        const shadow = ${OVERLAY_SHADOW_EXPR};
         const menu = shadow.querySelector(".pisario-sel-menu").getBoundingClientRect();
         const header = shadow.querySelector(".pisario-sel-header").getBoundingClientRect();
         const item = shadow.querySelector(".pisario-sel-item").getBoundingClientRect();
@@ -301,14 +303,8 @@ describe(
         const ta = document.getElementById("ta");
         ta.focus();
         ta.setSelectionRange(0, 0);
-        window.dispatchEvent(new KeyboardEvent("keydown", {
-          key: "t",
-          code: "KeyT",
-          altKey: true,
-          bubbles: true,
-          cancelable: true
-        }));
       })()`);
+      await cdpKey(extSession.send, { key: "t", code: "KeyT", keyCode: 84, modifiers: cdpModifiers({ alt: true }) });
       const taFullReplaced = await extSession.evalJson(`(async () => {
         const deadline = Date.now() + 4000;
         while (Date.now() < deadline) {

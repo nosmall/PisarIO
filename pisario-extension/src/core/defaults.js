@@ -107,6 +107,8 @@ export const LIMITS = Object.freeze({
   MAX_TIMEOUT_MS: 120000,
   STREAM_STALL_TIMEOUT_MS: 20000,
   MAX_TOTAL_REQUEST_MS: 90000,
+  // Strop délky textu složeného ze SSE streamu (ochrana proti nekonečné/obří odpovědi)
+  MAX_STREAM_CHARS: 200000,
   MODELS_FETCH_TIMEOUT_MS: 12000,
   FX_FETCH_TIMEOUT_MS: 6000,
   TRANSLATE_TIMEOUT_MS: 12000,

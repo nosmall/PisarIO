@@ -1,22 +1,13 @@
 /**
  * Service Worker (Manifest V3) rozšíření PísařIO:
- * - dynamická DNR pravidla pro lokální/LAN Ollamu (vázaná na chrome.runtime.id)
+ * - dynamická DNR pravidla pro lokální/LAN Ollamu (vázaná na chrome.runtime.id, viz background-dnr.js)
  * - dynamické kontextové menu a klávesová zkratka Alt+Q
  * - izolovaná síťová komunikace s AI API a správa běžících AbortControllerů
+ * - router zpráv s validací odesílatele (viz background-guards.js)
  */
-import {
-  LIMITS,
-  READONLY_MODES,
-  SHORTCUT_DOUBLE_TAP_MS,
-  STORAGE_KEY
-} from "./core/defaults.js";
+import { LIMITS, READONLY_MODES, SHORTCUT_DOUBLE_TAP_MS, STORAGE_KEY } from "./core/defaults.js";
 import { normalizeShortcut, parseShortcut } from "./core/shortcuts.js";
-import {
-  buildOriginStripDnrRules,
-  isRestrictedBrowserUrl,
-  isUrlBlacklisted,
-  normalizeDomainPattern
-} from "./core/domain-utils.js";
+import { isRestrictedBrowserUrl, isUrlBlacklisted, normalizeDomainPattern } from "./core/domain-utils.js";
 import { PisarClientError, fetchProfileModels, testProfileConnection } from "./ai-client.js";
 import { isTranslateTemplate } from "./core/translator.js";
 import { executeTemplateAction } from "./translator-client.js";
@@ -26,9 +17,27 @@ import { recordCompletionUsage, recordFailureUsage, recordUsageEvent } from "./u
 import { buildOverlayUsageSummary } from "./overlay-usage.js";
 import { handleSyncStorageChange, pullSettingsFromSync, pushSettingsToSync } from "./sync-manager.js";
 import { resolveActiveFrameId, sendMessageToFrame, syncContentIndexes } from "./background-content-sync.js";
+import { syncDynamicDnrRules } from "./background-dnr.js";
+import {
+  MSG_BLACKLISTED,
+  MSG_UNAUTHORIZED,
+  createRequestRegistry,
+  errorMessage,
+  getUrlRejection,
+  isContentSender,
+  isOptionsSender,
+  isOptionsUrl,
+  isTrustedExtensionSender,
+  normalizeClientRequestId,
+  requestKey,
+  resolveRunnableTemplate,
+  respondAsync,
+  safeVoid
+} from "./background-guards.js";
 
-const activeRequests = new Map();
-let dnrQueue = Promise.resolve();
+const MSG_NO_ACTIVE_TEMPLATE = "Není aktivní žádná šablona PísařIO. Otevři Nastavení.";
+
+const activeRequests = createRequestRegistry();
 let pendingNativeCommand = null;
 
 function logCompletionUsage(completion, template) {
@@ -38,6 +47,14 @@ function logCompletionUsage(completion, template) {
 function logFailureUsage(err, template) {
   if (err instanceof PisarClientError) {
     void recordFailureUsage(err, template).catch(() => {});
+  }
+}
+
+async function showFrameToast(tabId, frameId, variant, message) {
+  try {
+    await sendMessageToFrame(tabId, frameId, { type: "PISARIO_SHOW_TOAST", variant, message });
+  } catch {
+    // Stránka nepřijímá content skripty
   }
 }
 
@@ -78,19 +95,6 @@ function createFrameChromeLocalRunner(tabId, frameId) {
   };
 }
 
-function isOptionsUrl(url) {
-  if (!url) return false;
-  const optionsBase = chrome.runtime.getURL("src/options/options.html");
-  return String(url).split(/[?#]/)[0] === optionsBase;
-}
-
-function isOptionsSender(sender) {
-  if (!sender || sender.id !== chrome.runtime.id || !sender.url) {
-    return false;
-  }
-  return isOptionsUrl(sender.url);
-}
-
 async function getNativeDefaultShortcut() {
   try {
     if (typeof chrome.commands?.getAll === "function") {
@@ -105,28 +109,6 @@ async function getNativeDefaultShortcut() {
   return "Alt+Q";
 }
 
-/**
- * Synchronizuje dynamická pravidla declarativeNetRequest pro odstranění hlavičky Origin
- * výhradně pro požadavky iniciované tímto rozšířením (initiatorDomains: [chrome.runtime.id]).
- */
-function syncDynamicDnrRules(extraProfiles = []) {
-  dnrQueue = dnrQueue
-    .catch(() => {})
-    .then(async () => {
-      const settings = await getSettings();
-      const mergedProfiles = [...settings.profiles, ...extraProfiles];
-      const nextRules = buildOriginStripDnrRules(mergedProfiles, chrome.runtime.id);
-      const existingRules = await chrome.declarativeNetRequest.getDynamicRules();
-      const removeRuleIds = existingRules.map((rule) => rule.id);
-
-      await chrome.declarativeNetRequest.updateDynamicRules({
-        removeRuleIds,
-        addRules: nextRules
-      });
-    });
-  return dnrQueue;
-}
-
 function getAvailableTemplatesSummary(settings) {
   return settings.templates
     .filter((tpl) => tpl.enabled)
@@ -137,46 +119,32 @@ function getAvailableTemplatesSummary(settings) {
     }));
 }
 
-async function runTemplateOnTab(tab, templateId, { frameId = null, frameUrl = null } = {}) {
+/**
+ * Spustí šablonu nad aktivním polem v tabu/framu.
+ * @param {object} [opts.settings] už načtená nastavení (bez dvojího čtení storage)
+ */
+async function runTemplateOnTab(tab, templateId, { frameId = null, frameUrl = null, settings = null } = {}) {
   const effectiveUrl = tab?.url || frameUrl || "";
   if (!tab?.id || isRestrictedBrowserUrl(effectiveUrl)) {
     return;
   }
 
-  const settings = await getSettings();
+  const activeSettings = settings ?? (await getSettings());
   let targetFrameId =
     typeof frameId === "number" ? frameId : await resolveActiveFrameId(tab.id);
 
   // Defense-in-Depth: kontrola Blacklistu domén jak na top-level URL, tak na URL framu
   if (
-    (tab.url && isUrlBlacklisted(tab.url, settings.domainBlacklist)) ||
-    (frameUrl && isUrlBlacklisted(frameUrl, settings.domainBlacklist))
+    (tab.url && isUrlBlacklisted(tab.url, activeSettings.domainBlacklist)) ||
+    (frameUrl && isUrlBlacklisted(frameUrl, activeSettings.domainBlacklist))
   ) {
-    try {
-      await sendMessageToFrame(tab.id, targetFrameId, {
-        type: "PISARIO_SHOW_TOAST",
-        variant: "warning",
-        message: "PísařIO je na této doméně zakázán (Blacklist)."
-      });
-    } catch {
-      // Stránka nepřijímá content skripty
-    }
+    await showFrameToast(tab.id, targetFrameId, "warning", MSG_BLACKLISTED);
     return;
   }
 
-  const template =
-    settings.templates.find((tpl) => tpl.id === templateId && tpl.enabled) ??
-    settings.templates.find(
-      (tpl) => tpl.id === settings.defaultTemplateId && tpl.enabled
-    ) ??
-    settings.templates.find((tpl) => tpl.enabled);
-
+  const template = resolveRunnableTemplate(activeSettings, templateId);
   if (!template) {
-    await sendMessageToFrame(tab.id, targetFrameId, {
-      type: "PISARIO_SHOW_TOAST",
-      variant: "error",
-      message: "Není aktivní žádná šablona PísařIO. Otevři Nastavení."
-    });
+    await showFrameToast(tab.id, targetFrameId, "error", MSG_NO_ACTIVE_TEMPLATE);
     return;
   }
 
@@ -186,7 +154,7 @@ async function runTemplateOnTab(tab, templateId, { frameId = null, frameUrl = nu
     type: "PISARIO_EXTRACT_CONTEXT",
     requestId,
     templateId: template.id,
-    blacklist: settings.domainBlacklist,
+    blacklist: activeSettings.domainBlacklist,
     limits: {
       maxFullFieldChars: LIMITS.MAX_FULL_FIELD_CHARS,
       maxSelectionChars: LIMITS.MAX_SELECTION_CHARS
@@ -212,7 +180,8 @@ async function runTemplateOnTab(tab, templateId, { frameId = null, frameUrl = nu
   }
 
   const controller = new AbortController();
-  activeRequests.set(requestId, controller);
+  const key = requestKey(tab.id, targetFrameId, requestId);
+  activeRequests.register(key, controller);
 
   try {
     if (!isTranslateTemplate(template)) await syncDynamicDnrRules();
@@ -227,16 +196,16 @@ async function runTemplateOnTab(tab, templateId, { frameId = null, frameUrl = nu
       { allowInject: false }
     );
 
-    const completion = await executeTemplateAction(settings, template, extracted.text, {
+    const completion = await executeTemplateAction(activeSettings, template, extracted.text, {
       signal: controller.signal,
       tryChromeLocal: createFrameChromeLocalRunner(tab.id, targetFrameId)
     });
     logCompletionUsage(completion, template);
-    const usageSummary = await buildOverlayUsageSummary(settings, completion);
+    const usageSummary = await buildOverlayUsageSummary(activeSettings, completion);
 
     const effectiveReadonlyMode =
       !template.readonlyMode || template.readonlyMode === READONLY_MODES.INHERIT
-        ? settings.readonlyResultMode
+        ? activeSettings.readonlyResultMode
         : template.readonlyMode;
 
     await sendMessageToFrame(
@@ -254,7 +223,7 @@ async function runTemplateOnTab(tab, templateId, { frameId = null, frameUrl = nu
         googleTranslateUrl: completion.googleTranslateUrl || "",
         usageSummary,
         readonlyMode: effectiveReadonlyMode,
-        availableTemplates: getAvailableTemplatesSummary(settings)
+        availableTemplates: getAvailableTemplatesSummary(activeSettings)
       },
       { allowInject: false }
     );
@@ -275,7 +244,7 @@ async function runTemplateOnTab(tab, templateId, { frameId = null, frameUrl = nu
           cancelled: isCancelled,
           message: isCancelled
             ? "Akce PísařIO byla zrušena."
-            : `Chyba PísařIO: ${err instanceof Error ? err.message : "Neznámá chyba"}`
+            : `Chyba PísařIO: ${errorMessage(err, "Neznámá chyba")}`
         },
         { allowInject: false }
       );
@@ -283,7 +252,7 @@ async function runTemplateOnTab(tab, templateId, { frameId = null, frameUrl = nu
       // Panel mohl být mezitím zavřen
     }
   } finally {
-    activeRequests.delete(requestId);
+    activeRequests.release(key, controller);
   }
 }
 
@@ -296,13 +265,14 @@ async function initializeExtensionState() {
   } catch {
     // Synchronizace je volitelná; případná chyba nesmí zablokovat start rozšíření
   }
-  await syncDynamicDnrRules();
-  await syncContentIndexes(getSettings, getNativeDefaultShortcut);
-  await rebuildContextMenus();
+  // Každý krok je nezávislý: selhání jednoho nesmí zablokovat ostatní
+  await syncDynamicDnrRules().catch(() => {});
+  await syncContentIndexes(getSettings, getNativeDefaultShortcut).catch(() => {});
+  await rebuildContextMenus().catch(() => {});
 }
 
 chrome.runtime.onInstalled.addListener((details) => {
-  void (async () => {
+  safeVoid(async () => {
     await initializeExtensionState();
     if (details?.reason === "install") {
       try {
@@ -315,54 +285,52 @@ chrome.runtime.onInstalled.addListener((details) => {
         // Otevření průvodce nesmí přerušit inicializaci Service Workeru
       }
     }
-  })();
+  });
 });
 
 chrome.runtime.onStartup.addListener(() => {
-  void initializeExtensionState();
+  safeVoid(initializeExtensionState);
 });
 
 chrome.storage.onChanged.addListener((changes, areaName) => {
   if (areaName === "sync") {
-    void handleSyncStorageChange(changes).catch(() => {
-      // Chyba synchronizace je uložena v pisario_sync_state pro zobrazení v Nastavení
-    });
+    // Chyba synchronizace je uložena v pisario_sync_state pro zobrazení v Nastavení
+    safeVoid(() => handleSyncStorageChange(changes));
     return;
   }
-  if (areaName !== "local") {
+  if (areaName !== "local" || !changes?.[STORAGE_KEY]) {
     return;
   }
-  if (!changes[STORAGE_KEY]) {
-    return;
-  }
-  void syncDynamicDnrRules();
-  void syncContentIndexes(getSettings, getNativeDefaultShortcut);
-  void rebuildContextMenus();
+  safeVoid(() => syncDynamicDnrRules());
+  safeVoid(() => syncContentIndexes(getSettings, getNativeDefaultShortcut));
+  safeVoid(rebuildContextMenus);
 });
 
 chrome.action.onClicked.addListener(() => {
-  void chrome.runtime.openOptionsPage();
+  safeVoid(() => chrome.runtime.openOptionsPage());
 });
 
 chrome.contextMenus.onClicked.addListener((info, tab) => {
-  if (info.menuItemId === MENU_OPTIONS_ID) {
-    void chrome.runtime.openOptionsPage();
+  if (info?.menuItemId === MENU_OPTIONS_ID) {
+    safeVoid(() => chrome.runtime.openOptionsPage());
     return;
   }
 
-  const itemId = String(info.menuItemId ?? "");
+  const itemId = String(info?.menuItemId ?? "");
   if (!itemId.startsWith(MENU_TPL_PREFIX)) {
     return;
   }
 
   const templateId = itemId.slice(MENU_TPL_PREFIX.length);
-  void runTemplateOnTab(tab, templateId, {
-    frameId: typeof info.frameId === "number" ? info.frameId : null,
-    frameUrl: info.frameUrl ?? null
-  });
+  safeVoid(() =>
+    runTemplateOnTab(tab, templateId, {
+      frameId: typeof info.frameId === "number" ? info.frameId : null,
+      frameUrl: info.frameUrl ?? null
+    })
+  );
 });
 
-chrome.commands.onCommand.addListener(async (command) => {
+async function handleNativeCommand(command) {
   if (command !== "run-default-action") {
     return;
   }
@@ -397,7 +365,7 @@ chrome.commands.onCommand.addListener(async (command) => {
 
   // Žádná šablona nemá přiřazený double-tap (např. Alt+Q+Q) -> spusť výchozí okamžitě bez zpoždění
   if (!doubleTapTemplate) {
-    void runTemplateOnTab(activeTab, settings.defaultTemplateId);
+    safeVoid(runTemplateOnTab(activeTab, settings.defaultTemplateId, { settings }));
     return;
   }
 
@@ -409,7 +377,7 @@ chrome.commands.onCommand.addListener(async (command) => {
   ) {
     clearTimeout(pendingNativeCommand.timerId);
     pendingNativeCommand = null;
-    void runTemplateOnTab(activeTab, doubleTapTemplate.id);
+    safeVoid(runTemplateOnTab(activeTab, doubleTapTemplate.id, { settings }));
     return;
   }
 
@@ -418,7 +386,7 @@ chrome.commands.onCommand.addListener(async (command) => {
   }
   const timerId = setTimeout(() => {
     pendingNativeCommand = null;
-    void runTemplateOnTab(activeTab, settings.defaultTemplateId);
+    safeVoid(() => runTemplateOnTab(activeTab, settings.defaultTemplateId, { settings }));
   }, SHORTCUT_DOUBLE_TAP_MS);
 
   pendingNativeCommand = {
@@ -426,297 +394,321 @@ chrome.commands.onCommand.addListener(async (command) => {
     timestamp: now,
     timerId
   };
-});
+}
+
+// Vrací promise (Chrome návratovou hodnotu ignoruje), výjimky jsou vždy zachyceny
+chrome.commands.onCommand.addListener((command) => handleNativeCommand(command).catch(() => {}));
+
+// --- Handlery zpráv z content scriptu (vyžadují isContentSender) ---
+
+async function handleMutePillDomain(sender) {
+  const sourceUrl = String(sender.url || sender.tab?.url || "").trim();
+  if (!sourceUrl || isRestrictedBrowserUrl(sourceUrl)) {
+    return { ok: false, error: "Na této stránce nelze doménu pro plovoucí ikonu skrýt." };
+  }
+  const domain = normalizeDomainPattern(sourceUrl);
+  if (!domain) {
+    return { ok: false, error: "Nepodařilo se určit platnou doménu aktuální stránky." };
+  }
+
+  const settings = await getSettings();
+  const currentHidden = Array.isArray(settings.pillHiddenDomains) ? settings.pillHiddenDomains : [];
+  const nextHidden = currentHidden.includes(domain) ? currentHidden : [...currentHidden, domain];
+  const saved = await saveSettings({ ...settings, pillHiddenDomains: nextHidden });
+  await syncContentIndexes(getSettings, getNativeDefaultShortcut);
+  safeVoid(() => pushSettingsToSync(saved, { force: false }));
+  return { ok: true, domain };
+}
+
+/**
+ * Validuje spuštění šablony ze zkratky/pilulky (systémová stránka, Blacklist tabu i framu,
+ * dostupná šablona) a teprve pak spustí akci s už načtenými nastaveními.
+ */
+async function handleTriggerShortcut(templateId, sender, fromContent) {
+  let tab = fromContent ? sender.tab : null;
+  if (!fromContent) {
+    try {
+      [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+    } catch {
+      return { ok: false, error: "Nepodařilo se zjistit aktivní panel prohlížeče." };
+    }
+  }
+  if (!tab?.id) {
+    return { ok: false, error: "Chybí platný kontext aktivního panelu." };
+  }
+
+  const frameId = fromContent && typeof sender.frameId === "number" ? sender.frameId : null;
+  const frameUrl = fromContent ? sender.url ?? null : null;
+  const settings = await getSettings();
+
+  const rejection = getUrlRejection({ tabUrl: tab.url, frameUrl }, settings.domainBlacklist);
+  if (rejection) {
+    if (rejection === MSG_BLACKLISTED) {
+      await showFrameToast(tab.id, frameId ?? 0, "warning", MSG_BLACKLISTED);
+    }
+    return { ok: false, error: rejection };
+  }
+  if (!resolveRunnableTemplate(settings, templateId)) {
+    await showFrameToast(tab.id, frameId ?? 0, "error", MSG_NO_ACTIVE_TEMPLATE);
+    return { ok: false, error: MSG_NO_ACTIVE_TEMPLATE };
+  }
+
+  safeVoid(runTemplateOnTab(tab, templateId, { frameId, frameUrl, settings }));
+  return { ok: true };
+}
+
+async function handleRerunPopover(message, sender, requestId) {
+  const settings = await getSettings();
+  const rejection = getUrlRejection(
+    { tabUrl: sender.tab?.url ?? "", frameUrl: sender.url ?? "" },
+    settings.domainBlacklist
+  );
+  if (rejection) {
+    return { ok: false, error: rejection };
+  }
+
+  const sourceText = String(message.text ?? "");
+  if (!sourceText.trim()) {
+    return { ok: false, error: "Chybí zdrojový text pro zpracování." };
+  }
+  if (sourceText.length > LIMITS.MAX_SELECTION_CHARS) {
+    return { ok: false, error: `Text překračuje limit ${LIMITS.MAX_SELECTION_CHARS} znaků.` };
+  }
+
+  const template = settings.templates.find(
+    (tpl) => tpl.id === message.templateId && tpl.enabled
+  );
+  if (!template) {
+    return { ok: false, error: "Vybraná šablona není dostupná." };
+  }
+
+  const frameId = typeof sender.frameId === "number" ? sender.frameId : 0;
+  const key = requestKey(sender.tab.id, frameId, requestId);
+  const controller = new AbortController();
+  activeRequests.register(key, controller);
+
+  try {
+    if (!isTranslateTemplate(template)) await syncDynamicDnrRules();
+    const completion = await executeTemplateAction(settings, template, sourceText, {
+      signal: controller.signal,
+      tryChromeLocal: createFrameChromeLocalRunner(sender.tab.id, frameId)
+    });
+    logCompletionUsage(completion, template);
+    const usageSummary = await buildOverlayUsageSummary(settings, completion);
+    return {
+      ok: true,
+      result: completion.text,
+      outputFormat: completion.outputFormat,
+      templateId: template.id,
+      templateTitle: template.title,
+      profileName: completion.profileName,
+      usedFallback: completion.usedFallback,
+      googleTranslateUrl: completion.googleTranslateUrl || "",
+      usageSummary
+    };
+  } catch (err) {
+    const cancelled = err instanceof PisarClientError && err.code === "USER_CANCELLED";
+    if (!cancelled) {
+      logFailureUsage(err, template);
+    }
+    return { ok: false, cancelled, error: errorMessage(err, "Zpracování selhalo.") };
+  } finally {
+    activeRequests.release(key, controller);
+  }
+}
+
+// --- Privilegované handlery VÝHRADNĚ pro interní stránku Nastavení (isOptionsSender) ---
+
+async function handleTestProfile(profile) {
+  await syncDynamicDnrRules(profile ? [profile] : []);
+  const result = await testProfileConnection(profile);
+  if (result?.ok) {
+    void recordUsageEvent({
+      profileId: profile?.id || "unsaved-profile",
+      profileName: profile?.name || "Testovaný profil",
+      model: result.model || profile?.model || "neznámý-model",
+      providerKind: result.providerKind,
+      templateId: "__connection_test__",
+      templateTitle: "Test spojení",
+      status: "ok",
+      usedFallback: false,
+      usage: result.usage ?? null,
+      latencyMs: result.latencyMs ?? 0
+    }).catch(() => {});
+  }
+  return result;
+}
+
+async function handleListModels(profile) {
+  try {
+    await syncDynamicDnrRules(profile ? [profile] : []);
+    return await fetchProfileModels(profile);
+  } catch (err) {
+    return { ok: false, models: [], error: errorMessage(err, "Nepodařilo se načíst seznam modelů.") };
+  }
+}
+
+async function handleWizardSandboxRun(message) {
+  let template = null;
+  try {
+    const text = String(message.text ?? "");
+    if (!text.trim()) {
+      return { ok: false, error: "Zadej prosím ukázkový text k vyzkoušení." };
+    }
+    if (text.length > LIMITS.MAX_WIZARD_SANDBOX_CHARS) {
+      return {
+        ok: false,
+        error: `Ukázkový text překračuje limit ${LIMITS.MAX_WIZARD_SANDBOX_CHARS} znaků.`
+      };
+    }
+
+    const settings = await getSettings();
+    const requestedId =
+      typeof message.templateId === "string" ? message.templateId.trim() : "";
+    template =
+      (requestedId ? settings.templates.find((tpl) => tpl.id === requestedId) : null) ??
+      settings.templates.find((tpl) => tpl.id === settings.defaultTemplateId) ??
+      settings.templates[0];
+
+    if (!template) {
+      return { ok: false, error: "Není dostupná žádná šablona pro vyzkoušení." };
+    }
+
+    if (!isTranslateTemplate(template)) await syncDynamicDnrRules();
+    const hasLocal =
+      message.chromeLocalResult && typeof message.chromeLocalResult === "object";
+    const completion = await executeTemplateAction(settings, template, text, {
+      tryChromeLocal: hasLocal ? async () => message.chromeLocalResult : null
+    });
+    logCompletionUsage(completion, template);
+    return {
+      ok: true,
+      result: completion.text,
+      outputFormat: completion.outputFormat,
+      profileName: completion.profileName,
+      usedFallback: completion.usedFallback,
+      googleTranslateUrl: completion.googleTranslateUrl || "",
+      latencyMs: completion.latencyMs
+    };
+  } catch (err) {
+    logFailureUsage(err, template);
+    return { ok: false, error: errorMessage(err, "Testovací zpracování selhalo.") };
+  }
+}
+
+// --- Router zpráv ---
+
+const CONTENT_ONLY_TYPES = new Set([
+  "PISARIO_CANCEL_REQUEST",
+  "PISARIO_MUTE_PILL_DOMAIN",
+  "PISARIO_RERUN_POPOVER"
+]);
+const OPTIONS_ONLY_TYPES = new Set([
+  "PISARIO_TEST_PROFILE",
+  "PISARIO_LIST_MODELS",
+  "PISARIO_WIZARD_SANDBOX_RUN"
+]);
+
+function routeMessage(message, sender, sendResponse) {
+  const type = message.type;
+
+  if (CONTENT_ONLY_TYPES.has(type) && !isContentSender(sender)) {
+    sendResponse({ ok: false, error: MSG_UNAUTHORIZED });
+    return false;
+  }
+  if (OPTIONS_ONLY_TYPES.has(type) && !isOptionsSender(sender)) {
+    sendResponse(
+      type === "PISARIO_LIST_MODELS"
+        ? { ok: false, models: [], error: MSG_UNAUTHORIZED }
+        : { ok: false, error: MSG_UNAUTHORIZED }
+    );
+    return false;
+  }
+
+  switch (type) {
+    case "PISARIO_CANCEL_REQUEST": {
+      // Ruší výhradně požadavky stejného tabu/framu odesílatele
+      const requestId = normalizeClientRequestId(message.requestId);
+      if (requestId) {
+        activeRequests.cancel(requestKey(sender.tab.id, sender.frameId, requestId));
+      }
+      sendResponse({ ok: true });
+      return false;
+    }
+
+    case "PISARIO_OPEN_OPTIONS":
+      safeVoid(() => chrome.runtime.openOptionsPage());
+      sendResponse({ ok: true });
+      return false;
+
+    case "PISARIO_MUTE_PILL_DOMAIN":
+      return respondAsync(
+        sendResponse,
+        () => handleMutePillDomain(sender),
+        "Nepodařilo se uložit skrytou doménu."
+      );
+
+    case "PISARIO_TRIGGER_SHORTCUT": {
+      const templateId =
+        typeof message.templateId === "string" ? message.templateId.trim() : "";
+      if (!templateId) {
+        sendResponse({ ok: false, error: "Chybí platná šablona akce." });
+        return false;
+      }
+      // Content script (vlastní tab) nebo Nastavení (fallback na aktivní tab)
+      const fromContent = isContentSender(sender);
+      if (!fromContent && !isOptionsSender(sender)) {
+        sendResponse({ ok: false, error: MSG_UNAUTHORIZED });
+        return false;
+      }
+      return respondAsync(
+        sendResponse,
+        () => handleTriggerShortcut(templateId, sender, fromContent),
+        "Akci PísařIO se nepodařilo spustit."
+      );
+    }
+
+    case "PISARIO_RERUN_POPOVER": {
+      const clientId = normalizeClientRequestId(message.requestId);
+      if (clientId === false) {
+        sendResponse({ ok: false, error: "Neplatný identifikátor požadavku." });
+        return false;
+      }
+      return respondAsync(sendResponse, () =>
+        handleRerunPopover(message, sender, clientId || crypto.randomUUID())
+      );
+    }
+
+    case "PISARIO_TEST_PROFILE":
+      return respondAsync(
+        sendResponse,
+        () => handleTestProfile(message.profile),
+        "Test spojení selhal."
+      );
+
+    case "PISARIO_LIST_MODELS":
+      return respondAsync(sendResponse, () => handleListModels(message.profile));
+
+    case "PISARIO_WIZARD_SANDBOX_RUN":
+      return respondAsync(
+        sendResponse,
+        () => handleWizardSandboxRun(message),
+        "Testovací zpracování selhalo."
+      );
+
+    default:
+      return false;
+  }
+}
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
-  if (!sender || sender.id !== chrome.runtime.id || !message?.type) {
+  if (!isTrustedExtensionSender(sender) || !message?.type) {
     return false;
   }
-
-  if (message.type === "PISARIO_CANCEL_REQUEST") {
-    const controller = activeRequests.get(message.requestId);
-    if (controller) {
-      controller.abort("USER_CANCELLED");
-      activeRequests.delete(message.requestId);
-    }
-    sendResponse({ ok: true });
+  try {
+    return routeMessage(message, sender, sendResponse);
+  } catch (err) {
+    sendResponse({ ok: false, error: errorMessage(err, "Zpracování selhalo.") });
     return false;
   }
-
-  if (message.type === "PISARIO_OPEN_OPTIONS") {
-    void chrome.runtime.openOptionsPage();
-    sendResponse({ ok: true });
-    return false;
-  }
-
-  if (message.type === "PISARIO_MUTE_PILL_DOMAIN") {
-    const sourceUrl = String(sender.url || sender.tab?.url || "").trim();
-    if (!sourceUrl || isRestrictedBrowserUrl(sourceUrl)) {
-      sendResponse({
-        ok: false,
-        error: "Na této stránce nelze doménu pro plovoucí ikonu skrýt."
-      });
-      return false;
-    }
-
-    const domain = normalizeDomainPattern(sourceUrl);
-    if (!domain) {
-      sendResponse({
-        ok: false,
-        error: "Nepodařilo se určit platnou doménu aktuální stránky."
-      });
-      return false;
-    }
-
-    (async () => {
-      try {
-        const settings = await getSettings();
-        const currentHidden = Array.isArray(settings.pillHiddenDomains)
-          ? settings.pillHiddenDomains
-          : [];
-        const nextHidden = currentHidden.includes(domain)
-          ? currentHidden
-          : [...currentHidden, domain];
-        const saved = await saveSettings({
-          ...settings,
-          pillHiddenDomains: nextHidden
-        });
-        await syncContentIndexes(getSettings, getNativeDefaultShortcut);
-        void pushSettingsToSync(saved, { force: false }).catch(() => {});
-        sendResponse({ ok: true, domain });
-      } catch (err) {
-        sendResponse({
-          ok: false,
-          error: err instanceof Error ? err.message : "Nepodařilo se uložit skrytou doménu."
-        });
-      }
-    })();
-    return true;
-  }
-
-  if (message.type === "PISARIO_TRIGGER_SHORTCUT") {
-    const templateId =
-      typeof message.templateId === "string" ? message.templateId.trim() : "";
-    if (!templateId) {
-      sendResponse({ ok: false, error: "Chybí platná šablona akce." });
-      return false;
-    }
-
-    const handleTrigger = (tab) => {
-      if (!tab?.id) {
-        sendResponse({ ok: false, error: "Chybí platný kontext aktivního panelu." });
-        return;
-      }
-      const effectiveUrl = tab.url || sender.url || "";
-      if (isRestrictedBrowserUrl(effectiveUrl)) {
-        sendResponse({ ok: false, error: "Na této systémové stránce PísařIO nemůže pracovat." });
-        return;
-      }
-      void runTemplateOnTab(tab, templateId, {
-        frameId: typeof sender.frameId === "number" ? sender.frameId : null,
-        frameUrl: sender.url ?? null
-      });
-      sendResponse({ ok: true });
-    };
-
-    if (sender.tab?.id) {
-      handleTrigger(sender.tab);
-      return false;
-    }
-
-    (async () => {
-      try {
-        const [activeTab] = await chrome.tabs.query({ active: true, currentWindow: true });
-        handleTrigger(activeTab ?? null);
-      } catch {
-        sendResponse({ ok: false, error: "Nepodařilo se zjistit aktivní panel prohlížeče." });
-      }
-    })();
-    return true;
-  }
-
-  if (message.type === "PISARIO_RERUN_POPOVER") {
-    (async () => {
-      const settings = await getSettings();
-      const tabUrl = sender.tab?.url ?? sender.url ?? "";
-      if (isUrlBlacklisted(tabUrl, settings.domainBlacklist)) {
-        sendResponse({
-          ok: false,
-          error: "PísařIO je na této doméně zakázán (Blacklist)."
-        });
-        return;
-      }
-
-      const sourceText = String(message.text ?? "");
-      if (!sourceText.trim()) {
-        sendResponse({ ok: false, error: "Chybí zdrojový text pro zpracování." });
-        return;
-      }
-      if (sourceText.length > LIMITS.MAX_SELECTION_CHARS) {
-        sendResponse({
-          ok: false,
-          error: `Text překračuje limit ${LIMITS.MAX_SELECTION_CHARS} znaků.`
-        });
-        return;
-      }
-
-      const template = settings.templates.find(
-        (tpl) => tpl.id === message.templateId && tpl.enabled
-      );
-      if (!template) {
-        sendResponse({ ok: false, error: "Vybraná šablona není dostupná." });
-        return;
-      }
-
-      const requestId =
-        typeof message.requestId === "string" && message.requestId
-          ? message.requestId
-          : crypto.randomUUID();
-
-      const controller = new AbortController();
-      activeRequests.set(requestId, controller);
-
-      try {
-        if (!isTranslateTemplate(template)) await syncDynamicDnrRules();
-        const frameId = typeof sender.frameId === "number" ? sender.frameId : 0;
-        const completion = await executeTemplateAction(settings, template, sourceText, {
-          signal: controller.signal,
-          tryChromeLocal: sender.tab?.id
-            ? createFrameChromeLocalRunner(sender.tab.id, frameId)
-            : null
-        });
-        logCompletionUsage(completion, template);
-        const usageSummary = await buildOverlayUsageSummary(settings, completion);
-        sendResponse({
-          ok: true,
-          result: completion.text,
-          outputFormat: completion.outputFormat,
-          templateId: template.id,
-          templateTitle: template.title,
-          profileName: completion.profileName,
-          usedFallback: completion.usedFallback,
-          googleTranslateUrl: completion.googleTranslateUrl || "",
-          usageSummary
-        });
-      } catch (err) {
-        const cancelled =
-          err instanceof PisarClientError && err.code === "USER_CANCELLED";
-        if (!cancelled) {
-          logFailureUsage(err, template);
-        }
-        sendResponse({
-          ok: false,
-          cancelled,
-          error: err instanceof Error ? err.message : "Zpracování selhalo."
-        });
-      } finally {
-        activeRequests.delete(requestId);
-      }
-    })();
-    return true;
-  }
-
-  // Privilegované akce povolené VÝHRADNĚ z interní stránky Nastavení (options.html)
-  if (message.type === "PISARIO_TEST_PROFILE") {
-    if (!isOptionsSender(sender)) {
-      sendResponse({ ok: false, error: "Neoprávněný původ požadavku." });
-      return false;
-    }
-    (async () => {
-      await syncDynamicDnrRules(message.profile ? [message.profile] : []);
-      const result = await testProfileConnection(message.profile);
-      if (result.ok) {
-        void recordUsageEvent({
-          profileId: message.profile?.id || "unsaved-profile",
-          profileName: message.profile?.name || "Testovaný profil",
-          model: result.model || message.profile?.model || "neznámý-model",
-          providerKind: result.providerKind,
-          templateId: "__connection_test__",
-          templateTitle: "Test spojení",
-          status: "ok",
-          usedFallback: false,
-          usage: result.usage ?? null,
-          latencyMs: result.latencyMs ?? 0
-        }).catch(() => {});
-      }
-      sendResponse(result);
-    })();
-    return true;
-  }
-
-  if (message.type === "PISARIO_LIST_MODELS") {
-    if (!isOptionsSender(sender)) {
-      sendResponse({ ok: false, models: [], error: "Neoprávněný původ požadavku." });
-      return false;
-    }
-    (async () => {
-      await syncDynamicDnrRules(message.profile ? [message.profile] : []);
-      const result = await fetchProfileModels(message.profile);
-      sendResponse(result);
-    })();
-    return true;
-  }
-
-  if (message.type === "PISARIO_WIZARD_SANDBOX_RUN") {
-    if (!isOptionsSender(sender)) {
-      sendResponse({ ok: false, error: "Neoprávněný původ požadavku." });
-      return false;
-    }
-    (async () => {
-      let template = null;
-      try {
-        const text = String(message.text ?? "");
-        if (!text.trim()) {
-          sendResponse({ ok: false, error: "Zadej prosím ukázkový text k vyzkoušení." });
-          return;
-        }
-        if (text.length > LIMITS.MAX_WIZARD_SANDBOX_CHARS) {
-          sendResponse({
-            ok: false,
-            error: `Ukázkový text překračuje limit ${LIMITS.MAX_WIZARD_SANDBOX_CHARS} znaků.`
-          });
-          return;
-        }
-
-        const settings = await getSettings();
-        const requestedId =
-          typeof message.templateId === "string" ? message.templateId.trim() : "";
-        template =
-          (requestedId ? settings.templates.find((tpl) => tpl.id === requestedId) : null) ??
-          settings.templates.find((tpl) => tpl.id === settings.defaultTemplateId) ??
-          settings.templates[0];
-
-        if (!template) {
-          sendResponse({ ok: false, error: "Není dostupná žádná šablona pro vyzkoušení." });
-          return;
-        }
-
-        if (!isTranslateTemplate(template)) await syncDynamicDnrRules();
-        const hasLocal =
-          message.chromeLocalResult && typeof message.chromeLocalResult === "object";
-        const completion = await executeTemplateAction(settings, template, text, {
-          tryChromeLocal: hasLocal ? async () => message.chromeLocalResult : null
-        });
-        logCompletionUsage(completion, template);
-        sendResponse({
-          ok: true,
-          result: completion.text,
-          outputFormat: completion.outputFormat,
-          profileName: completion.profileName,
-          usedFallback: completion.usedFallback,
-          googleTranslateUrl: completion.googleTranslateUrl || "",
-          latencyMs: completion.latencyMs
-        });
-      } catch (err) {
-        logFailureUsage(err, template);
-        sendResponse({
-          ok: false,
-          error: err instanceof Error ? err.message : "Testovací zpracování selhalo."
-        });
-      }
-    })();
-    return true;
-  }
-
-  return false;
 });

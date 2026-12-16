@@ -676,7 +676,7 @@ describe(
         });
 
         await new Promise((r) => setTimeout(r, 30));
-        const shadow = document.getElementById("pisario-root")?.shadowRoot;
+        const shadow = overlay.shadow;
         const body = shadow?.querySelector(".pisario-popover-body");
         const out = {
           dataRich: body?.dataset?.rich,

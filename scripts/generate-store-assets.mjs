@@ -182,7 +182,7 @@ async function captureArticleAndPromo(chromePath, extDir, storeIconPng, outDir) 
         sel.removeAllRanges();
         await new Promise((r) => setTimeout(r, 100));
 
-        const shadow = document.getElementById("pisario-root")?.shadowRoot;
+        const shadow = globalThis.PisarContentBridge?.overlay?.shadow;
         shadow?.querySelector(".pisario-pin-btn")?.click();
 
         const popover = shadow?.querySelector(".pisario-popover");

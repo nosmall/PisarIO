@@ -2,6 +2,12 @@
  * Čistý parser odpovědí OpenAI-kompatibilních API (SSE stream i non-stream JSON)
  * a překladač HTTP chyb do srozumitelných českých hlášek.
  */
+import { LIMITS } from "./defaults.js";
+
+const STREAM_ERROR_FALLBACK_MSG = "Chyba během streamování z AI serveru.";
+const STREAM_TOO_LARGE_MSG = "Odpověď AI serveru překročila maximální povolenou délku.";
+const MAX_STREAM_ERROR_MSG_CHARS = 180;
+const SSE_LINE_OVERHEAD_CHARS = 4096;
 
 export function extractTextFromJsonPayload(payload) {
   const choice = payload?.choices?.[0];
@@ -167,12 +173,13 @@ export async function readErrorSnippet(response) {
     }
     try {
       const parsed = JSON.parse(trimmed);
+      // `||`: prázdný řetězec z jedné větve nesmí zablokovat fallback na další pole
       const msg =
-        parsed?.error?.message ??
-        (typeof parsed?.error === "string" ? parsed.error : "") ??
-        parsed?.message ??
+        (typeof parsed?.error?.message === "string" ? parsed.error.message.trim() : "") ||
+        (typeof parsed?.error === "string" ? parsed.error.trim() : "") ||
+        (typeof parsed?.message === "string" ? parsed.message.trim() : "") ||
         "";
-      return String(msg).trim().slice(0, 180);
+      return msg.slice(0, 180);
     } catch {
       return trimmed.replace(/\s+/g, " ").slice(0, 140);
     }
@@ -204,20 +211,49 @@ export function mapHttpError(status, snippet, urlInfo) {
   return snippet ? `HTTP ${status}: ${snippet}` : `Neočekávaná HTTP chyba ${status}.`;
 }
 
+function extractStreamErrorMessage(error) {
+  const raw =
+    typeof error === "string"
+      ? error
+      : typeof error?.message === "string"
+        ? error.message
+        : "";
+  return raw.trim().slice(0, MAX_STREAM_ERROR_MSG_CHARS) || STREAM_ERROR_FALLBACK_MSG;
+}
+
 /**
  * Čte Server-Sent Events (SSE) stream z /chat/completions.
  * Volá `onFirstToken()` po prvním neprázdném tokenu (včetně reasoning aktivity),
  * `onChunk()` při každém dalším chunku a volitelně `onMeta()` pro diagnostiku.
+ * Chybový rámec `data: {"error": ...}` i překročení `maxStreamChars` vždy vyhodí
+ * chybu z `createStreamError(message, { code })` (fallback `Error`).
  */
 export async function readSseCompletion(
   response,
-  { onFirstToken, onChunk, onMeta, createStreamError }
+  {
+    onFirstToken,
+    onChunk,
+    onMeta,
+    createStreamError,
+    maxStreamChars = LIMITS.MAX_STREAM_CHARS
+  } = {}
 ) {
   const reader = response.body.getReader();
   const decoder = new TextDecoder("utf-8");
   let buffer = "";
   let accumulated = "";
   let gotFirstToken = false;
+
+  const makeError = (msg, code) => {
+    if (createStreamError) {
+      return createStreamError(msg, code ? { code } : undefined);
+    }
+    const err = new Error(msg);
+    if (code) {
+      err.code = code;
+    }
+    return err;
+  };
 
   const markActivity = () => {
     if (!gotFirstToken) {
@@ -237,44 +273,45 @@ export async function readSseCompletion(
     if (data === "[DONE]") {
       return true;
     }
+    let parsed;
     try {
-      const parsed = JSON.parse(data);
-      if (parsed?.error) {
-        const msg =
-          typeof parsed.error === "string"
-            ? parsed.error
-            : parsed.error.message || "Chyba během streamování z AI serveru.";
-        throw createStreamError ? createStreamError(msg) : new Error(msg);
+      parsed = JSON.parse(data);
+    } catch {
+      // Ignoruj nekompletní nebo nevalidní SSE rámec
+      return false;
+    }
+    if (!parsed || typeof parsed !== "object") {
+      return false;
+    }
+    if (parsed.error) {
+      throw makeError(extractStreamErrorMessage(parsed.error));
+    }
+    const model = extractModelFromPayload(parsed);
+    if (model) {
+      onMeta?.({ model });
+    }
+    const usage = extractUsageFromPayload(parsed);
+    if (usage) {
+      onMeta?.({ usage });
+      if (gotFirstToken) {
+        onChunk?.();
       }
-      const model = extractModelFromPayload(parsed);
-      if (model) {
-        onMeta?.({ model });
+    }
+    const finishReason = extractFinishReason(parsed);
+    if (finishReason) {
+      onMeta?.({ finishReason });
+    }
+    if (hasReasoningActivity(parsed)) {
+      onMeta?.({ sawReasoning: true });
+      markActivity();
+    }
+    const delta = extractDeltaFromSseJson(parsed);
+    if (delta) {
+      if (accumulated.length + delta.length > maxStreamChars) {
+        throw makeError(STREAM_TOO_LARGE_MSG, "RESPONSE_TOO_LARGE");
       }
-      const usage = extractUsageFromPayload(parsed);
-      if (usage) {
-        onMeta?.({ usage });
-        if (gotFirstToken) {
-          onChunk?.();
-        }
-      }
-      const finishReason = extractFinishReason(parsed);
-      if (finishReason) {
-        onMeta?.({ finishReason });
-      }
-      if (hasReasoningActivity(parsed)) {
-        onMeta?.({ sawReasoning: true });
-        markActivity();
-      }
-      const delta = extractDeltaFromSseJson(parsed);
-      if (delta) {
-        accumulated += delta;
-        markActivity();
-      }
-    } catch (err) {
-      if (err && err.name === "PisarClientError") {
-        throw err;
-      }
-      // Ignoruj nekompletní nebo komentářový SSE rámec
+      accumulated += delta;
+      markActivity();
     }
     return false;
   };
@@ -288,7 +325,11 @@ export async function readSseCompletion(
       buffer += decoder.decode(value, { stream: true });
       const lines = buffer.split(/\r?\n/);
       buffer = lines.pop() ?? "";
-
+      // Jeden nekonečný řádek bez odřádkování nesmí neomezeně růst v paměti
+      // (rezerva pro JSON obal a escapování znaků v rámci)
+      if (buffer.length > maxStreamChars * 2 + SSE_LINE_OVERHEAD_CHARS) {
+        throw makeError(STREAM_TOO_LARGE_MSG, "RESPONSE_TOO_LARGE");
+      }
       for (const line of lines) {
         if (processLine(line)) {
           return accumulated;

@@ -9,7 +9,6 @@
   globalThis.__PISARIO_SELECTION_PILL_LOADED__ = true;
 
   const PILL_INDEX_KEY = "pisario_pill_index";
-  const ROOT_ID = "pisario-root";
   const SVG_NS = "http://www.w3.org/2000/svg";
   const CANVAS_ONLY_HOSTS = new Set(["docs.google.com"]);
   const ALLOWED_MODES = new Set(["all", "editable", "readonly", "off"]);
@@ -34,7 +33,9 @@
   const clamp = (val, min, max) => Math.max(min, Math.min(max, val));
   const getBridge = () => globalThis.PisarContentBridge || null;
   const getDom = () => globalThis.PisarDomHelpers || null;
-  const getOverlayHost = () => getBridge()?.overlay?.host || document.getElementById(ROOT_ID);
+  // Host overlaye jen z vlastního bridge (cizí #pisario-root stránky se ignoruje)
+  const getOverlayHost = () => getBridge()?.overlay?.host || null;
+  const trusted = (fn) => (evt) => { if (evt.isTrusted) fn(evt); };
 
   let pillIndex = { mode: "off", templates: [], domainBlacklist: [], pillHiddenDomains: [] };
   let debounceTimer = null;
@@ -112,7 +113,7 @@
   function isNodeInsideOverlayRoot(node) {
     const rootHost = getOverlayHost();
     for (let cur = node; cur; cur = cur.parentNode || (cur instanceof ShadowRoot ? cur.host : null)) {
-      if (cur === rootHost || (cur instanceof Element && cur.id === ROOT_ID)) return true;
+      if (cur === rootHost) return true;
     }
     return false;
   }
@@ -122,10 +123,10 @@
     const rootHost = getOverlayHost();
     if (typeof evt.composedPath === "function") {
       for (const node of evt.composedPath()) {
-        if (node === rootHost || (node instanceof Element && node.id === ROOT_ID)) return true;
+        if (node === rootHost) return true;
       }
     }
-    return evt.target === rootHost || (evt.target instanceof Element && evt.target.id === ROOT_ID);
+    return Boolean(rootHost) && evt.target === rootHost;
   }
 
   function normalizePillIndex(raw) {
@@ -726,14 +727,15 @@
     });
   }
 
-  document.addEventListener("pointerdown", onDocPointerDown, true);
-  document.addEventListener("pointerup", (evt) => recordPointerAndEvaluate(evt, false), true);
-  document.addEventListener("mouseup", (evt) => recordPointerAndEvaluate(evt, true), true);
+  // Syntetické události stránky (dispatchEvent) nesmí řídit pilulku ani spouštět AI (Enter v menu)
+  document.addEventListener("pointerdown", trusted(onDocPointerDown), true);
+  document.addEventListener("pointerup", trusted((evt) => recordPointerAndEvaluate(evt, false)), true);
+  document.addEventListener("mouseup", trusted((evt) => recordPointerAndEvaluate(evt, true)), true);
   document.addEventListener("pointercancel", () => { isPointerDown = false; }, true);
-  document.addEventListener("keydown", onDocKeyDown, true);
-  document.addEventListener("keyup", (evt) => {
+  document.addEventListener("keydown", trusted(onDocKeyDown), true);
+  document.addEventListener("keyup", trusted((evt) => {
     if (!isEventInsideOverlayRoot(evt) && isSelectionKeyUp(evt)) scheduleEvaluation();
-  }, true);
+  }), true);
   document.addEventListener("selectionchange", onSelectionChange);
   window.addEventListener("scroll", onWindowScroll, true);
   window.addEventListener("resize", onWindowResize);

@@ -285,7 +285,7 @@ describe(
 
     async function readPopoverMetrics() {
       return pageSession.evalJson(`(() => {
-        const shadow = document.getElementById("pisario-root")?.shadowRoot;
+        const shadow = globalThis.PisarContentBridge?.overlay?.shadow;
         const card = shadow?.querySelector(".pisario-popover");
         if (!card) return null;
         const header = card.querySelector(".pisario-popover-header");
@@ -434,7 +434,7 @@ describe(
           return origSend(msg);
         };
         try {
-          const shadow = document.getElementById("pisario-root").shadowRoot;
+          const shadow = globalThis.PisarContentBridge.overlay.shadow;
           const select = shadow.querySelector(".pisario-select");
           select.value = "writing-assistant";
           select.dispatchEvent(new Event("change", { bubbles: true }));
@@ -498,7 +498,7 @@ describe(
 
       // Ověř reálnou klikatelnost tlačítka Kopírovat v úzkém režimu (bez ořezu)
       const copyHit = await pageSession.evalJson(`(() => {
-        const shadow = document.getElementById("pisario-root").shadowRoot;
+        const shadow = globalThis.PisarContentBridge.overlay.shadow;
         const copyBtn = shadow.querySelector(".pisario-btn-primary");
         const r = copyBtn.getBoundingClientRect();
         const cx = Math.round(r.left + r.width / 2);
@@ -569,7 +569,7 @@ describe(
         await new Promise((r) => setTimeout(r, 40));
         const audit = await pageSession.evalJson(`(() => {
           ${CONTRAST_HELPER_FN}
-          const shadow = document.getElementById("pisario-root").shadowRoot;
+          const shadow = globalThis.PisarContentBridge.overlay.shadow;
           const card = shadow.querySelector(".pisario-popover");
           const handle = card.querySelector(".pisario-resize-handle");
           const hs = getComputedStyle(handle);
@@ -609,7 +609,7 @@ describe(
       // g) Klávesová změna velikosti na zaměřeném .pisario-resize-handle
       const beforeKbd = await readPopoverMetrics();
       await pageSession.evalJson(`(() => {
-        const shadow = document.getElementById("pisario-root").shadowRoot;
+        const shadow = globalThis.PisarContentBridge.overlay.shadow;
         shadow.querySelector(".pisario-resize-handle").focus();
       })()`);
 

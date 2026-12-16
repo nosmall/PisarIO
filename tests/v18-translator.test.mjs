@@ -681,7 +681,7 @@ describe("PísařIO v1.8.x • Živé Chrome CDP E2E (rozbalené MV3 options.htm
             { id: "fix-grammar-cz", title: "Opravit češtinu a pravopis", isDefault: true }
           ]
         });
-        const shadow = document.getElementById("pisario-root")?.shadowRoot;
+        const shadow = globalThis.PisarContentBridge?.overlay?.shadow;
         const footer = shadow?.querySelector(".pisario-popover-footer");
         const meta = shadow?.querySelector(".pisario-footer-meta");
         const actions = shadow?.querySelector(".pisario-footer-actions");
@@ -721,12 +721,12 @@ describe("PísařIO v1.8.x • Živé Chrome CDP E2E (rozbalené MV3 options.htm
 
       for (const scheme of ["light", "dark"]) {
         await pageSession.setColorScheme(scheme);
-        const ratio = await pageSession.evalJson(`(() => { ${CONTRAST_HELPER_FN}; const l = document.getElementById("pisario-root")?.shadowRoot?.querySelector(".pisario-link-btn"); return l ? contrastRatio(l) : 0; })()`);
+        const ratio = await pageSession.evalJson(`(() => { ${CONTRAST_HELPER_FN}; const l = globalThis.PisarContentBridge?.overlay?.shadow?.querySelector(".pisario-link-btn"); return l ? contrastRatio(l) : 0; })()`);
         assert.ok(ratio >= 4.5, `Kontrast .pisario-link-btn (${scheme}): ${ratio}`);
       }
 
       const afterSwitch = await pageSession.evalJson(`(async () => {
-        const shadow = document.getElementById("pisario-root")?.shadowRoot;
+        const shadow = globalThis.PisarContentBridge?.overlay?.shadow;
         const select = shadow?.querySelector(".pisario-select");
         select.value = "fix-grammar-cz"; select.dispatchEvent(new Event("change", { bubbles: true }));
         await new Promise((r) => setTimeout(r, 120));

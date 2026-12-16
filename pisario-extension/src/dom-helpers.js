@@ -36,12 +36,15 @@
       value = value.split(/[/?#]/)[0];
       if (!value.startsWith("[")) value = value.split(":")[0];
     }
-    return value.replace(/^\.+|\.+$/g, "");
+    const cleaned = value.replace(/^\.+|\.+$/g, "");
+    return !cleaned || /\s/.test(cleaned) ? "" : cleaned;
   }
 
   function isHostnameBlacklisted(hostname, blacklist) {
     if (!Array.isArray(blacklist) || !hostname) return false;
-    const cleanHost = hostname.toLowerCase();
+    // Parita s core/domain-utils.js: koncová tečka FQDN ("bank.cz.") nesmí obejít blacklist
+    const cleanHost = String(hostname).trim().toLowerCase().replace(/\.+$/, "");
+    if (!cleanHost) return false;
     return blacklist.some((entry) => {
       const base = normalizeDomainRule(entry);
       return Boolean(base && (cleanHost === base || cleanHost.endsWith(`.${base}`)));

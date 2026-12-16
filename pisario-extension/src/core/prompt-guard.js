@@ -4,7 +4,8 @@
  */
 import { OUTPUT_FORMATS } from "./defaults.js";
 
-const TAG_BREAKOUT_RE = /<(\/?\s*user_text\b)/gi;
+// Mezery před i za lomítkem ("< /user_text>", "<  /  user_text>") nesmí obejít neutralizaci
+const TAG_BREAKOUT_RE = /<(\s*\/?\s*user_text\b)/gi;
 const ZERO_WIDTH_ESCAPE = "\u200B";
 
 const FORMAT_INSTRUCTIONS = Object.freeze({
@@ -66,7 +67,8 @@ function stripWrappingCodeFence(text, originalTrimmed) {
   }
 
   const fenceMatch = text.match(/^```[^\r\n]*\r?\n([\s\S]*?)\r?\n```$/);
-  if (fenceMatch) {
+  // Více samostatných bloků kódu (```a``` text ```b```) není obalový fence
+  if (fenceMatch && !fenceMatch[1].includes("```")) {
     return fenceMatch[1];
   }
 
@@ -133,7 +135,7 @@ export function cleanModelOutput(rawOutput, originalInput = "") {
 
   // Obnova případně neutralizovaného tagu <user_text>
   output = output.replace(
-    new RegExp(`<${ZERO_WIDTH_ESCAPE}(\\/?\\s*user_text\\b)`, "gi"),
+    new RegExp(`<${ZERO_WIDTH_ESCAPE}(\\s*\\/?\\s*user_text\\b)`, "gi"),
     "<$1"
   );
 

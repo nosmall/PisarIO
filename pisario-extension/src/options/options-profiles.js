@@ -10,6 +10,32 @@ import { validateProfileBaseUrl } from "../core/domain-utils.js";
 import { createModelPicker } from "./model-picker.js";
 
 const VALID_REASONING_EFFORTS = new Set(Object.values(REASONING_EFFORTS));
+const KEY_REMOVED_ON_ORIGIN_CHANGE_MSG =
+  "Klíč byl odebrán, protože se změnil server. Vlož klíč pro nový server.";
+
+/** Vrátí origin (schéma + host + port) z Base URL, nebo "" pro neplatnou adresu. */
+function safeOrigin(rawUrl) {
+  const check = validateProfileBaseUrl(rawUrl);
+  if (!check.ok || !check.normalizedUrl) return "";
+  try {
+    return new URL(check.normalizedUrl).origin;
+  } catch {
+    return "";
+  }
+}
+
+/** Element pro inline upozornění u API klíče (vytvořen dynamicky, bez zásahu do options.html). */
+function ensureKeyAlertEl(apiKeyInput) {
+  const existing = document.getElementById("profile-key-alert");
+  if (existing) return existing;
+  const alertEl = document.createElement("div");
+  alertEl.id = "profile-key-alert";
+  alertEl.className = "inline-alert inline-alert-warning";
+  alertEl.setAttribute("role", "status");
+  alertEl.hidden = true;
+  (apiKeyInput.closest(".field") ?? apiKeyInput).after(alertEl);
+  return alertEl;
+}
 
 function createButton(label, className, onClick, { disabled = false, title = "" } = {}) {
   const btn = document.createElement("button");
@@ -45,8 +71,11 @@ export function createProfilesController({ getState, onSave, notify }) {
   const testBtn = document.getElementById("btn-test-profile");
   const testResultEl = document.getElementById("profile-test-result");
   const addBtn = document.getElementById("btn-add-profile");
+  const keyAlertEl = ensureKeyAlertEl(apiKeyInput);
 
   let selectedProfileId = null;
+  // Origin serveru, pro který byl API klíč v editoru zadán (naplnění editoru / ruční zápis klíče).
+  let keyOrigin = "";
   let isCreatingNew = false;
   let isDirty = false;
   let autoEnableOnKeyPending = false;
@@ -71,6 +100,20 @@ export function createProfilesController({ getState, onSave, notify }) {
     el.textContent = message;
   }
 
+  /**
+   * Ochrana proti úniku API klíče na jiný server (M7): při změně originu Base URL
+   * (preset nebo ruční změna) se vyplněný klíč vyčistí a zobrazí se upozornění.
+   */
+  function guardKeyOnOriginChange(nextUrl) {
+    const next = safeOrigin(nextUrl);
+    if (!next) return;
+    if (keyOrigin && keyOrigin !== next && apiKeyInput.value) {
+      apiKeyInput.value = "";
+      setAlert(keyAlertEl, KEY_REMOVED_ON_ORIGIN_CHANGE_MSG, "warning");
+    }
+    keyOrigin = next;
+  }
+
   function updateSecurityWarning() {
     const check = validateProfileBaseUrl(baseUrlInput.value);
     if (!baseUrlInput.value.trim()) {
@@ -93,6 +136,8 @@ export function createProfilesController({ getState, onSave, notify }) {
   }
 
   function readDraftProfile() {
+    // Pojistka pro případ, že se "change" Base URL nestihl vyvolat (např. odeslání Enterem)
+    guardKeyOnOriginChange(baseUrlInput.value);
     const connectSec = Number(connectSecInput.value) || 2;
     const ttfbSec = Math.max(connectSec, Number(ttfbSecInput.value) || 8);
     return {
@@ -120,11 +165,17 @@ export function createProfilesController({ getState, onSave, notify }) {
     nameInput.value = profile.name ?? "";
     baseUrlInput.value = profile.baseUrl ?? "";
     apiKeyInput.value = profile.apiKey ?? "";
+    keyOrigin = safeOrigin(profile.baseUrl);
+    setAlert(keyAlertEl, "", "warning");
     apiKeyInput.type = "password";
     toggleKeyBtn.textContent = "Zobrazit";
     modelInput.value = profile.model ?? "";
-    connectSecInput.value = String((profile.connectTimeoutMs ?? 1500) / 1000);
-    ttfbSecInput.value = String((profile.firstByteTimeoutMs ?? 8000) / 1000);
+    connectSecInput.value = String(
+      (profile.connectTimeoutMs ?? PROFILE_PRESETS.ollama.connectTimeoutMs) / 1000
+    );
+    ttfbSecInput.value = String(
+      (profile.firstByteTimeoutMs ?? PROFILE_PRESETS.ollama.firstByteTimeoutMs) / 1000
+    );
     const urlCheck = validateProfileBaseUrl(profile.baseUrl);
     if (reasoningEffortSelect) {
       const rawEffort =
@@ -352,6 +403,7 @@ export function createProfilesController({ getState, onSave, notify }) {
       if (!nameInput.value.trim() || nameInput.value.trim() === "Nový AI profil") {
         nameInput.value = preset.name;
       }
+      guardKeyOnOriginChange(preset.baseUrl);
       baseUrlInput.value = preset.baseUrl;
       modelInput.value = preset.model;
       connectSecInput.value = String(preset.connectTimeoutMs / 1000);
@@ -381,7 +433,15 @@ export function createProfilesController({ getState, onSave, notify }) {
     }
     updateSecurityWarning();
   });
+  baseUrlInput.addEventListener("change", () => {
+    guardKeyOnOriginChange(baseUrlInput.value);
+    updateSecurityWarning();
+  });
   apiKeyInput.addEventListener("input", () => {
+    // Klíč zapsaný uživatelem patří k aktuálně vyplněnému serveru. Při prázdné/neplatné URL
+    // zůstane vlastník neurčen ("") a první platný origin se převezme bez mazání klíče.
+    keyOrigin = safeOrigin(baseUrlInput.value);
+    if (apiKeyInput.value) setAlert(keyAlertEl, "", "warning");
     if (autoEnableOnKeyPending && apiKeyInput.value.trim()) {
       enabledInput.checked = true;
       autoEnableOnKeyPending = false;

@@ -77,6 +77,10 @@ export function normalizeDomainPattern(raw) {
   return hasWildcard ? `*.${value}` : value;
 }
 
+function stripTrailingDots(host) {
+  return String(host ?? "").replace(/\.+$/, "");
+}
+
 export function extractHostname(urlOrHostname) {
   const input = String(urlOrHostname ?? "").trim();
   if (!input) {
@@ -84,7 +88,8 @@ export function extractHostname(urlOrHostname) {
   }
   if (input.includes("://")) {
     try {
-      return new URL(input).hostname.toLowerCase();
+      // Koncová tečka FQDN ("bank.cz.") je stejný host a nesmí obejít blacklist
+      return stripTrailingDots(new URL(input).hostname.toLowerCase());
     } catch {
       return "";
     }
@@ -163,22 +168,83 @@ export function parseIpv4(host) {
 }
 
 function stripIpv6Brackets(host) {
-  const clean = String(host ?? "").trim().toLowerCase();
+  const clean = stripTrailingDots(String(host ?? "").trim().toLowerCase());
   return clean.startsWith("[") && clean.endsWith("]")
     ? clean.slice(1, -1)
     : clean;
 }
 
 const CLOUD_METADATA_HOSTS = new Set([
-  "169.254.169.254",
   "metadata.google.internal",
   "metadata.goog",
-  "fd00:ec2::254",
-  // IPv4-mapped IPv6 v hex i tečkové notaci (::ffff:169.254.169.254 / ::ffff:a9fe:a9fe)
-  "::ffff:169.254.169.254",
-  "::ffff:a9fe:a9fe",
-  "0:0:0:0:0:ffff:a9fe:a9fe"
+  "fd00:ec2::254"
 ]);
+
+const IPV6_HEXTET_RE = /^[0-9a-f]{1,4}$/;
+const AWS_IPV6_METADATA_HEXTETS = Object.freeze([0xfd00, 0xec2, 0, 0, 0, 0, 0, 0x254]);
+
+/**
+ * Rozloží IPv6 adresu (bez závorek) na 8 čísel 0-65535, včetně zkráceného zápisu
+ * "::" a vložené IPv4 v tečkové notaci ("::ffff:169.254.169.254"). Neplatný vstup vrací null.
+ */
+function parseIpv6Hextets(host) {
+  const value = String(host ?? "").split("%")[0];
+  if (!value.includes(":")) {
+    return null;
+  }
+  const halves = value.split("::");
+  if (halves.length > 2) {
+    return null;
+  }
+  const toHextets = (part) => {
+    if (!part) {
+      return [];
+    }
+    const out = [];
+    const groups = part.split(":");
+    for (let i = 0; i < groups.length; i += 1) {
+      const group = groups[i];
+      if (i === groups.length - 1 && group.includes(".")) {
+        const ipv4 = parseIpv4(group);
+        if (!ipv4) {
+          return null;
+        }
+        out.push((ipv4[0] << 8) | ipv4[1], (ipv4[2] << 8) | ipv4[3]);
+      } else if (IPV6_HEXTET_RE.test(group)) {
+        out.push(parseInt(group, 16));
+      } else {
+        return null;
+      }
+    }
+    return out;
+  };
+  const head = toHextets(halves[0]);
+  const tail = halves.length === 2 ? toHextets(halves[1]) : [];
+  if (!head || !tail) {
+    return null;
+  }
+  if (halves.length === 1) {
+    return head.length === 8 ? head : null;
+  }
+  const missing = 8 - head.length - tail.length;
+  if (missing < 1) {
+    return null;
+  }
+  return [...head, ...new Array(missing).fill(0), ...tail];
+}
+
+function isBlockedMetadataIpv4(octets) {
+  if (!octets) {
+    return false;
+  }
+  const [a, b, c, d] = octets;
+  // Link-local 169.254.0.0/16 (AWS/GCP/Azure/ECS metadata endpointy)
+  if (a === 169 && b === 254) {
+    return true;
+  }
+  // 0.0.0.0 se v mnoha OS směruje na lokální stroj
+  return a === 0 && b === 0 && c === 0 && d === 0;
+}
 
 export function isCloudMetadataHost(host) {
   const bare = stripIpv6Brackets(host);
@@ -186,7 +252,34 @@ export function isCloudMetadataHost(host) {
     return false;
   }
 
-  return CLOUD_METADATA_HOSTS.has(bare);
+  if (CLOUD_METADATA_HOSTS.has(bare)) {
+    return true;
+  }
+
+  const ipv4 = parseIpv4(bare);
+  if (ipv4) {
+    return isBlockedMetadataIpv4(ipv4);
+  }
+
+  const hextets = parseIpv6Hextets(bare);
+  if (!hextets) {
+    return false;
+  }
+  if (AWS_IPV6_METADATA_HEXTETS.every((h, i) => hextets[i] === h)) {
+    return true; // AWS IPv6 metadata (fd00:ec2::254) v libovolném zápisu
+  }
+  const firstFiveZero = hextets.slice(0, 5).every((h) => h === 0);
+  // "::" (nespecifikovaná adresa) a IPv4-mapped/IPv4-compatible (::ffff:a.b.c.d, ::a.b.c.d)
+  if (firstFiveZero && (hextets[5] === 0xffff || hextets[5] === 0)) {
+    const embedded = [
+      hextets[6] >> 8,
+      hextets[6] & 0xff,
+      hextets[7] >> 8,
+      hextets[7] & 0xff
+    ];
+    return isBlockedMetadataIpv4(embedded);
+  }
+  return false;
 }
 
 export function isLoopbackHost(host) {
@@ -239,7 +332,9 @@ export function isLocalOrLanHost(host) {
 
 export function isOpenRouterUrl(rawUrl) {
   try {
-    const host = new URL(String(rawUrl ?? "").trim()).hostname.toLowerCase();
+    const host = stripTrailingDots(
+      new URL(String(rawUrl ?? "").trim()).hostname.toLowerCase()
+    );
     return host === "openrouter.ai" || host.endsWith(".openrouter.ai");
   } catch {
     return false;
@@ -280,7 +375,7 @@ export function validateProfileBaseUrl(rawUrl) {
     };
   }
 
-  const hostname = parsed.hostname.toLowerCase();
+  const hostname = stripTrailingDots(parsed.hostname.toLowerCase());
   if (isCloudMetadataHost(hostname)) {
     return {
       ok: false,

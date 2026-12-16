@@ -101,16 +101,21 @@
   }
 
   function bindOverlayDismiss(targetEl, { isPinned = () => false, onHide, onResize } = {}) {
+    const root = typeof targetEl?.getRootNode === "function" ? targetEl.getRootNode() : null;
+    const shadowHost = root instanceof ShadowRoot ? root.host : null;
     const onKeyDown = (evt) => {
-      if (evt.key !== "Escape") return;
+      if (!evt.isTrusted || evt.key !== "Escape") return;
       evt.preventDefault();
       evt.stopPropagation();
       onHide();
     };
     const onOutsidePointerDown = (evt) => {
-      if (isPinned()) return;
+      if (!evt.isTrusted || isPinned()) return;
       const path = typeof evt.composedPath === "function" ? evt.composedPath() : [];
-      if (!path.includes(targetEl)) onHide();
+      if (path.includes(targetEl)) return;
+      // U closed Shadow DOM končí composedPath() z document listeneru na shadow hostu
+      if (shadowHost && (path.includes(shadowHost) || evt.target === shadowHost)) return;
+      onHide();
     };
     document.addEventListener("keydown", onKeyDown, true);
     document.addEventListener("pointerdown", onOutsidePointerDown, true);
