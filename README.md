@@ -34,7 +34,16 @@
 
 ## Instalace
 
-### Varianta A – Ruční instalace z GitHub Releases (okamžitě dostupná, bez Chrome Web Store)
+### Varianta A – Google Chrome Web Store (doporučeno, instalace na 1 kliknutí)
+
+Rozšíření je oficiálně publikováno v [**Google Chrome Web Store**](https://chromewebstore.google.com/detail/idammmmeojiggfgmgankoanmkklcobip):
+- Instalace na 1 kliknutí bez nutnosti zapínat režim pro vývojáře.
+- **Plně automatické aktualizace** spravované přímo prohlížečem (bez jakýchkoliv externích skriptů či dotazů na pozadí).
+- Produkční balíček ověřený kontrolou Google Chrome Web Store.
+
+> **Poznámka k verzi:** Pokud v Chrome Web Store zrovna probíhá schvalování aktualizace na nejnovější vydání `v1.12.0`, můžeš si nejnovější verzi kdykoliv nainstalovat okamžitě přes Variantu B níže.
+
+### Varianta B – Ruční instalace z GitHub Releases (okamžitá nejnovější verze / Edge, Brave, Vivaldi)
 
 Funguje v prohlížečích **Google Chrome, Microsoft Edge, Brave, Vivaldi** a dalších založených na Chromiu (zabere méně než minutu):
 
@@ -44,13 +53,6 @@ Funguje v prohlížečích **Google Chrome, Microsoft Edge, Brave, Vivaldi** a d
 4. Klikni na **Načíst rozbalené** (*Load unpacked*) a vyber rozbalenou složku **`pisario-extension`**. Po instalaci se automaticky otevře 5krokový Průvodce nastavením (rychlý překlad CZ ↔ EN bez AI funguje okamžitě).
 
 > **Tip pro budoucí aktualizaci:** Stáhni nový ZIP, přepiš obsah své složky `pisario-extension` a na stránce `chrome://extensions` klikni u PísařIO na ikonu obnovení `↻`. Díky stabilnímu Extension ID (veřejný klíč v `manifest.json`) zůstanou všechna tvá nastavení, šablony i klíče beze ztráty zachovány.
-
-### Varianta B – Google Chrome Web Store *(připravuje se – čeká na schválení Google)*
-
-Rozšíření je odesláno k posouzení do **Google Chrome Web Store** a čeká na schválení. Po zveřejnění zde přibude přímý odkaz a nabídne:
-- Instalaci na 1 kliknutí bez nutnosti zapínat režim pro vývojáře.
-- **Plně automatické aktualizace** spravované přímo prohlížečem (bez jakýchkoliv externích skriptů či pozadí dotazů).
-- Produkční balíček ověřený kontrolou Google Chrome Web Store.
 
 ### Varianta C – Lokální vývoj a testování (`git clone`)
 
@@ -78,7 +80,7 @@ node ./scripts/generate-store-assets.mjs
 Výstupy skriptů ve složce `dist/` (ignorována v Gitu):
 - `dist/pisario-webstore-v1.12.0.zip` – produkční balíček pro **Google Chrome Web Store** (kořenový `manifest.json` automaticky bez pole `"key"` a bez `_metadata/`).
 - `dist/pisario-github-v1.12.0.zip` + `dist/SHA256SUMS.txt` – přílohy pro **GitHub Release** (`v1.12.0`) se stabilním vývojářským `"key"`.
-- `dist/store-assets/` – ikona obchodu `store-icon-128x128.png` (`96×96` + `16 px` průhledný okraj), 4× snímky obrazovky `1280×800` a propagační dlaždice `promo-small-440x280.png` ve striktním 24-bit RGB PNG formátu bez alfa kanálu.
+- `dist/store-assets/` – ikona obchodu `store-icon-128x128.png` (`96×96` + `16 px` průhledný okraj), 5× snímky obrazovky `1280×800` a propagační dlaždice `promo-small-440x280.png` ve striktním 24-bit RGB PNG formátu bez alfa kanálu.
 
 ---
 

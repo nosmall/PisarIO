@@ -1,6 +1,11 @@
-# PísařIO v1.12.0 • Průvodce publikací v Google Chrome Web Store
+# PísařIO v1.12.0 • Průvodce aktualizací a publikací v Google Chrome Web Store
 
-Tento dokument obsahuje finální „copy-paste“ podklady pro všechny záložky **Chrome Web Store Developer Dashboardu** pro vydání **PísařIO v1.12.0**. Texty jsou 100% synchronizované s `pisario-extension/manifest.json`, zdrojovým kódem rozšíření a souborem [PRIVACY.md](../PRIVACY.md).
+Tento dokument obsahuje finální „copy-paste“ podklady pro všechny záložky **Chrome Web Store Developer Dashboardu** pro aktualizaci publikovaného rozšíření **PísařIO (`v1.4.0` → `v1.12.0`)**. Texty jsou 100% synchronizované s `pisario-extension/manifest.json`, zdrojovým kódem rozšíření a souborem [PRIVACY.md](../PRIVACY.md).
+
+- **ID položky v Chrome Web Store:** `idammmmeojiggfgmgankoanmkklcobip`
+- **Veřejný odkaz v obchodě:** [https://chromewebstore.google.com/detail/idammmmeojiggfgmgankoanmkklcobip](https://chromewebstore.google.com/detail/idammmmeojiggfgmgankoanmkklcobip)
+- **Developer Dashboard:** [https://chrome.google.com/webstore/devconsole](https://chrome.google.com/webstore/devconsole)
+- **Balíček k nahrání:** `dist/pisario-webstore-v1.12.0.zip`
 
 ---
 
@@ -19,7 +24,7 @@ Tento dokument obsahuje finální „copy-paste“ podklady pro všechny zálož
 
 ### Krátký popis / Souhrn (přesně 127 znaků z limitu 132 znaků)
 
-> Totožný s polem `"description"` v `pisario-extension/manifest.json`.
+> Totožný s polem `"description"` v `pisario-extension/manifest.json` (Chrome Web Store jej přebírá z balíčku).
 
 ```text
 AI korektor gramatiky, stylistiky a překladač s vlastními šablonami. Podporuje lokální modely (Ollama, LM Studio) i OpenRouter.
@@ -28,56 +33,60 @@ AI korektor gramatiky, stylistiky a překladač s vlastními šablonami. Podporu
 ### Podrobný popis (CZ – připraveno k přímému vložení)
 
 ```text
-PísařIO je rychlý, bezpečný a open-source AI korektor gramatiky, stylistiky a překladač přímo ve vašem prohlížeči. Umožňuje upravovat a překládat text kdekoliv na webu – v e-mailech, formulářích, moderních editorech i na běžných čtecích stránkách – bez nutnosti kopírovat text do externích oken.
+PísařIO je rychlý, bezpečný a open-source AI korektor gramatiky, stylistiky a překladač přímo ve vašem prohlížeči. Umožňuje upravovat, formátovat a překládat text kdekoliv na webu – v e-mailech, formulářích, moderních editorech i na běžných čtecích stránkách – bez nutnosti kopírovat text do externích oken.
 
 HLAVNÍ FUNKCE
 
-• Přímý přepis v textových polích s podporou Ctrl+Z
-Opravujte pravopis, stylistiku, tón i strukturu přímo v textových polích (input, textarea) a moderních editorech (Gmail, Slack, LinkedIn, X, Reddit). Úprava se vloží přímo na místo původního textu s možností vrácení jedním krokem Ctrl+Z. Pokud nic neoznačíte, PísařIO umí automaticky zpracovat celé aktivní pole (do 10 000 znaků). Pro Canvas editory (např. Google Docs) nabízí bezpečný schránkový režim.
+• Přímý přepis v textových polích s podporou Ctrl+Z a volbou formátu (Rich Text / Markdown / Čistý text)
+Opravujte pravopis, stylistiku, tón i strukturu přímo v textových polích (input, textarea) a moderních editorech (Gmail, Slack, LinkedIn, X, Reddit). Úprava se vloží přímo na místo původního textu s možností vrácení jedním krokem Ctrl+Z. Pokud nic neoznačíte, PísařIO umí automaticky zpracovat celé aktivní pole (do 10 000 znaků). Pro každou šablonu i globálně lze zvolit čistý text, formátovaný Rich Text (nadpisy, tučné písmo, seznamy pro Gmail a moderní editory s automatickým převodem na čistý text v obyčejných polích) nebo Markdown. Pro Canvas editory (např. Google Docs) nabízí bezpečný schránkový režim.
+
+• Plovoucí výběrová pilulka při označení textu
+Po označení textu na stránce nebo v textovém poli se nenápadně zobrazí malá ikona PísařIO. Jedním kliknutím rozbalí seznam aktivních šablon (včetně výchozí ★ a klávesových zkratek) při plném zachování výběru i fokusu editoru. Podporuje 4 režimy zobrazení (všude, pouze v polích, pouze u statického textu, vypnuto) i rychlé skrytí na konkrétní doméně.
 
 • Přímý překlad přímo v textu stránky (↩)
 Čtete cizojazyčný článek nebo dokumentaci? Přepněte režim na přímý překlad a PísařIO přeloží označený text – včetně víceodstavcových výběrů – přímo na stránce se zachováním základního formátování. Jedním kliknutím na tlačítko ↩ kdykoliv bezeztrátově vrátíte původní text.
 
-• Tažitelná a připínatelná Čtecí bublina (📌)
-Když nechcete měnit text stránky, výsledek se zobrazí v kompaktní Čtecí bublině izolované v Shadow DOM. Bublinu můžete myší libovolně přesouvat, připnout na obrazovce ikonou 📌, přepínat v ní šablony akcí nebo výsledek dodatečně nahradit přímo ve stránce.
+• Tažitelná, roztahovatelná a připínatelná Čtecí bublina (📌)
+Když nechcete měnit text stránky, výsledek se zobrazí v kompaktní Čtecí bublině izolované v Shadow DOM. Bublinu můžete myší přesouvat, plynule měnit její velikost tažením za pravý dolní roh (dvojklikem obnovíte výchozí velikost), připnout na obrazovce ikonou 📌, přepínat v ní šablony akcí, otevřít překlad na webu přes „Google ↗“ nebo výsledek dodatečně nahradit přímo ve stránce.
 
-• Čistá sada 5 výchozích šablon a chytrý 3-režimový asistent psaní (v1.9+)
+• Rychlý překlad bez AI a čistá sada 5 výchozích šablon
 Po instalaci máte ihned připraveny 3 aktivní šablony (další 2 – „Zpřehlednit a naformátovat“ a „Zkrátit a shrnout“ – lze kdykoliv zapnout v Nastavení):
-- „Psaní – úprava a doplnění“ (výchozí Alt+Q, formát Rich Text): automaticky rozpozná, zda chcete hotový text opravit, hrubý koncept rozepsat nebo provést pokyn v hranatých závorkách.
-- „Přeložit CZ ↔ EN (bez AI)“: funguje okamžitě po instalaci bez Ollamy či API klíče – přednostně využívá vestavěný lokální překladač Chromu (100% offline na zařízení) s automatickou zálohou Google Translate Web a odkazem „Google Překladač ↗“.
-- „Přeložit CZ ↔ EN (AI)“: automaticky rozpozná jazyk a přeloží češtinu/slovenštinu do přirozené angličtiny nebo cizí jazyky do plynulé češtiny se zachováním tónu.
+- „Psaní – úprava a doplnění“ (výchozí Alt+Q, formát Rich Text): chytrý 3-režimový asistent automaticky rozpozná, zda chcete hotový text opravit, hrubý koncept rozepsat nebo provést pokyn v hranatých závorkách.
+- „Přeložit CZ ↔ EN (bez AI)“: funguje okamžitě po instalaci bez Ollamy či API klíče – přednostně využívá vestavěný lokální překladač Chromu (100% offline na zařízení) s automatickou zálohou Google Translate Web a rychlým odkazem „Google ↗“.
+- „Přeložit CZ ↔ EN (AI)“: automaticky rozpozná jazyk a přeloží češtinu/slovenštinu do přirozené angličtiny nebo cizí jazyky do plynulé češtiny se zachováním tónu a odstavců.
 
 • Vlastní šablony akcí a multi-zkratky s ochranou českého AltGr
-Používejte pravé tlačítko myši, výchozí zkratku Alt+Q nebo si nastavte vlastní klávesové zkratky ke každé šabloně – včetně praktických dvojstisků jako Alt+Q+Q nebo Alt+C+C. Chytrý detektor hlídá kolize a plně chrání české znaky psané přes pravý Alt (AltGr).
+Používejte plovoucí pilulku, pravé tlačítko myši, výchozí zkratku Alt+Q nebo si nastavte vlastní klávesové zkratky ke každé šabloně – včetně praktických dvojstisků jako Alt+Q+Q nebo Alt+C+C. Chytrý detektor hlídá kolize a plně chrání české znaky psané přes pravý Alt (AltGr).
 
-• 5krokový Průvodce nastavením s živým pískovištěm
-Při první instalaci (a kdykoliv později bez ztráty dat) vás přehledný 5krokový průvodce provede obnovou ze zálohy či synchronizace, připojením AI modelů, úpravou šablon a zkratek, okamžitým otestováním v vestavěném pískovišti a závěrečnou synchronizací či šifrovanou zálohou.
+• 3 předpřipravené AI profily, řízení uvažování (Reasoning Effort) a automatický Fallback
+Rozšíření obsahuje 3 výchozí AI profily – Gemini 3.8 Flash (Chytrý), Gemini 3.5 Flash Lite (Rychlý) a Lokální Ollama – všechny po instalaci bezpečně vypnuté, s výchozím zákazem sběru dat (data_collection: deny) a u OpenRouter profilů s výchozím vypnutým skrytým uvažováním (reasoningEffort: none) pro nízkou latenci a 70–90 % úsporu nákladů u thinking modelů (úroveň lze u každého profilu změnit). Po vložení vlastního OpenRouter API klíče se oba OpenRouter profily automaticky aktivují; lokální Ollamu nebo LM Studio (PC / LAN / Tailscale) lze kdykoliv zapnout jako primární či záložní profil bez nutnosti globálně oslabovat CORS. Citlivé šablony lze uzamknout striktně na lokální profil bez fallbacku.
 
-• 3 předpřipravené AI profily a automatický Fallback (OpenRouter ↔ Ollama / LM Studio)
-Rozšíření obsahuje 3 výchozí AI profily – Gemini 3.8 Flash (Chytrý), Gemini 3.5 Flash Lite (Rychlý) a Lokální Ollama – všechny po instalaci bezpečně vypnuté, s výchozím zákazem sběru dat (data_collection: deny) a u OpenRouter profilů s výchozím vypnutým skrytým uvažováním (reasoningEffort: none) pro nízkou latenci a 70–90 % úsporu nákladů u thinking modelů (úroveň lze u každého profilu změnit). Po vložení vlastního OpenRouter API klíče se oba OpenRouter profily automaticky aktivují a navážou na doporučené šablony; lokální Ollamu nebo LM Studio (PC / LAN / Tailscale) lze kdykoliv zapnout jako primární či záložní profil. Citlivé šablony lze uzamknout striktně na lokální profil bez fallbacku.
+• Lokální AI Statistiky, náklady v CZK / EUR / USD (kurz ČNB) a Nerd stats
+Samostatná záložka AI Statistiky v Nastavení přehledně sleduje spotřebu tokenů (vstup, výstup, cache, reasoning), přesné náklady z API a průměrnou odezvu podle modelu, profilu i šablony. Podporuje přepočet do CZK a EUR dle oficiálního denního kurzu ČNB (stahuje se nejvýše 1× denně; při výchozí měně USD bez jakýchkoliv dotazů), export do CSV/JSON a volitelné zobrazení kompaktních Nerd stats (cena, tokeny, odezva) přímo v Čtecí bublině a mini-liště. Statistiky jsou 100% lokální – nikdy neukládají samotné texty ani navštívené weby.
 
-• Šifrované zálohy AES-256-GCM a volitelný Chrome Sync
-Své šablony, profily, zkratky a blacklist můžete volitelně synchronizovat mezi zařízeními přes účet prohlížeče (Chrome Sync) – čitelné API klíče nikdy neopouštějí lokální úložiště. Pro přenos kompletní konfigurace včetně API klíčů slouží šifrovaná záloha (AES-256-GCM + PBKDF2-SHA256 s 600 000 iteracemi) nebo volitelný end-to-end šifrovaný trezor.
+• 5krokový Průvodce nastavením s živým pískovištěm, šifrované zálohy AES-256-GCM a Chrome Sync
+Při první instalaci (a kdykoliv později bez ztráty dat) vás přehledný 5krokový průvodce provede obnovou ze zálohy či synchronizace, připojením AI modelů, úpravou šablon a otestováním v živém pískovišti. Šablony, profily, zkratky a blacklist lze volitelně synchronizovat přes Chrome Sync (čitelné API klíče nikdy neopouštějí lokální úložiště). Pro přenos kompletní konfigurace včetně klíčů slouží šifrovaná záloha (AES-256-GCM + PBKDF2-SHA256 s 600 000 iteracemi) nebo volitelný end-to-end šifrovaný trezor.
 
 MAXIMÁLNÍ SOUKROMÍ (BYOK – BRING YOUR OWN KEY)
 
 • Žádný server autora, žádná telemetrie, žádná analytika ani reklamy.
-• Text se zpracovává výhradně v okamžiku vaší ručně spuštěné akce – putuje napřímo z prohlížeče k vámi zvolenému AI poskytovateli (s výchozím příznakem zákazu trénování dat na OpenRouteru), případně u ne-AI překladu běží lokálně v Chromu (100% offline) či přes Google Translate Web bez cookies.
+• Text se zpracovává výhradně v okamžiku vaší ručně spuštěné akce – putuje napřímo z prohlížeče k vámi zvolenému AI poskytovateli (s výchozím zákazem trénování dat na OpenRouteru), případně u ne-AI překladu běží lokálně v Chromu (100% offline) či přes Google Translate Web bez cookies.
 • Automatická ochrana blokuje pole s hesly, platební údaje i domény přidané na uživatelský Blacklist.
 • Zdrojový kód je plně otevřený pod licencí MIT na GitHubu: https://github.com/nosmall/PisarIO
 ```
 
 ### Grafické podklady (`dist/store-assets/`)
 
-Vygenerujte spuštěním `node ./scripts/generate-store-assets.mjs`:
+Vygenerujte spuštěním `node ./scripts/generate-store-assets.mjs` (celkem **7 souborů**: ikona + maximální sada 5 snímků obrazovky + malá propagační dlaždice):
 
 | Soubor v `dist/store-assets/` | Rozměry | Formát | Pole v Chrome Web Store |
 | :--- | :--- | :--- | :--- |
 | `store-icon-128x128.png` | `128×128 px` | RGBA PNG (`96×96` + `16 px` okraj) | Ikona obchodu (*Store icon*) |
-| `01-inline-and-bubble-1280x800.png` | `1280×800 px` | 24-bit RGB PNG (bez alfy) | Snímek obrazovky #1 |
-| `02-profiles-fallback-1280x800.png` | `1280×800 px` | 24-bit RGB PNG (bez alfy) | Snímek obrazovky #2 |
-| `03-templates-shortcuts-1280x800.png` | `1280×800 px` | 24-bit RGB PNG (bez alfy) | Snímek obrazovky #3 |
-| `04-backup-sync-1280x800.png` | `1280×800 px` | 24-bit RGB PNG (bez alfy) | Snímek obrazovky #4 |
+| `01-inline-and-bubble-1280x800.png` | `1280×800 px` | 24-bit RGB PNG (bez alfy) | Snímek obrazovky #1 (Přímý překlad, Nerd stats, offline bublina s `Google ↗`) |
+| `02-profiles-fallback-1280x800.png` | `1280×800 px` | 24-bit RGB PNG (bez alfy) | Snímek obrazovky #2 (AI Profily, Fallback, Reasoning Effort & ZDR) |
+| `03-templates-shortcuts-1280x800.png` | `1280×800 px` | 24-bit RGB PNG (bez alfy) | Snímek obrazovky #3 (Šablony, Rychlý překlad bez AI, Pilulka & Multi-zkratky) |
+| `04-ai-stats-1280x800.png` | `1280×800 px` | 24-bit RGB PNG (bez alfy) | Snímek obrazovky #4 (AI Statistiky, kurz ČNB v CZK, Nerd stats & rozpad modelů) |
+| `05-backup-sync-1280x800.png` | `1280×800 px` | 24-bit RGB PNG (bez alfy) | Snímek obrazovky #5 (Chrome Sync, E2E trezor, AES-256-GCM záloha & v1.12.0) |
 | `promo-small-440x280.png` | `440×280 px` | 24-bit RGB PNG (bez alfy) | Malá propagační dlaždice (*Small promo tile*) |
 
 ---
@@ -93,8 +102,8 @@ PísařIO has a single purpose: AI-assisted grammar proofreading, stylistic rewr
 ### Permission Justifications (EN – přesně pro 5 oprávnění + `<all_urls>` z `manifest.json`)
 
 > [!IMPORTANT]
-> **Nevyplňujte `alarms` ani `clipboardWrite`!**
-> Oprávnění `alarms` i `clipboardWrite` v `manifest.json` (v1.12.0) **nejsou obsažena** – Chrome Web Store se na ně nezeptá a v žádosti se neuvádějí.
+> **Oprávnění se oproti schválené v1.4.0 nezměnila!**
+> V `manifest.json` (v1.12.0) zůstává přesně stejná minimální sada 5 oprávnění + `<all_urls>` (žádné `alarms` ani `clipboardWrite`).
 
 #### 1. `contextMenus`
 ```text
@@ -103,17 +112,17 @@ Used to add a "PísařIO" submenu to the browser's right-click context menu on e
 
 #### 2. `storage`
 ```text
-Used to persist user configuration locally in chrome.storage.local (AI endpoint profiles, API keys isolated inside the extension's background service worker, action templates, custom shortcuts, domain blacklist, and onboarding state). Optionally, users may enable chrome.storage.sync to synchronize non-sensitive templates, profiles (with plaintext API keys strictly stripped), shortcuts, and blacklist across their Chrome devices, as well as an optional client-side encrypted key vault (PBKDF2-HMAC-SHA256 with 600,000 iterations + AES-256-GCM). No developer-operated servers exist.
+Used to persist user configuration locally in chrome.storage.local (AI endpoint profiles, API keys isolated inside the extension's background service worker, action templates, custom shortcuts, domain blacklist, local-only usage counters, and onboarding state). Optionally, users may enable chrome.storage.sync to synchronize non-sensitive templates, profiles (with plaintext API keys strictly stripped), shortcuts, and blacklist across their Chrome devices, as well as an optional client-side encrypted key vault (PBKDF2-HMAC-SHA256 with 600,000 iterations + AES-256-GCM). No developer-operated servers exist.
 ```
 
 #### 3. `activeTab`
 ```text
-Used when the user explicitly invokes an action via the keyboard shortcut or context menu to read the selected text (or active editable input) in the currently active tab and insert the AI-processed result or display the draggable Reading Bubble overlay.
+Used when the user explicitly invokes an action via the keyboard shortcut, context menu, or optional floating selection pill to read the selected text (or active editable input) in the currently active tab and insert the processed result or display the draggable, resizable Reading Bubble overlay.
 ```
 
 #### 4. `scripting`
 ```text
-Used as an on-demand fallback to programmatically inject PísařIO's bundled content scripts into already-open tabs (for example immediately after installation or extension reload) when the user explicitly triggers a proofreading or translation action. No remote scripts are ever loaded.
+Used as an on-demand fallback to programmatically inject PísařIO's bundled content scripts into already-open tabs (for example immediately after installation or extension update/reload) when the user explicitly triggers a proofreading or translation action. No remote scripts are ever loaded.
 ```
 
 #### 5. `declarativeNetRequestWithHostAccess`
@@ -123,7 +132,7 @@ Used solely to strip the browser-added Origin header via dynamic session rules s
 
 #### 6. `Host permissions (<all_urls>)`
 ```text
-Required for two user-initiated capabilities: (1) proofreading, rewriting, and translating selected text on any arbitrary website, email client, or web editor the user chooses to work on, and (2) sending API requests directly from the background service worker to arbitrary user-configured OpenAI-compatible AI endpoints (such as OpenRouter or self-hosted local/LAN/Tailscale Ollama and LM Studio servers) or to translate.googleapis.com without cookies solely when the user explicitly triggers a non-AI translation template configured for Google Translate Web / Auto fallback. No page content is read or transmitted in the background; password fields (type="password"), payment fields (autocomplete="cc-*"), and domains on the built-in/user domain blacklist are strictly excluded.
+Required for user-initiated capabilities: (1) proofreading, rewriting, and translating selected text on any arbitrary website, email client, or web editor the user chooses to work on, (2) sending API requests directly from the background service worker to arbitrary user-configured OpenAI-compatible AI endpoints (such as OpenRouter or self-hosted local/LAN/Tailscale Ollama and LM Studio servers), (3) sending selected text without cookies (credentials: "omit") to translate.googleapis.com solely when the user explicitly triggers a non-AI translation template configured for Google Translate Web / Auto fallback, and (4) optionally fetching the public daily Czech National Bank exchange rate list (api.cnb.cz / www.cnb.cz, credentials: "omit", at most once per day) only if the user switches cost display in AI Statistics from default USD to CZK or EUR. No page content is read or transmitted in the background; password fields (type="password"), payment fields (autocomplete="cc-*"), and domains on the built-in/user domain blacklist are strictly excluded.
 ```
 
 ---
@@ -133,11 +142,11 @@ Required for two user-initiated capabilities: (1) proofreading, rewriting, and t
 ### Vzdálený kód (*Are you using remote code?*)
 
 - **Vybrat volbu:** **`No, I am not using remote code`**
-- **Proč:** Veškerý spustitelný JavaScript je lokálně zabalen uvnitř `pisario-webstore-v1.12.0.zip` bez externích knihoven, CDN skriptů či `eval()`. Požadavky na OpenRouter, Ollamu, LM Studio nebo `translate.googleapis.com` (při ručním spuštění ne-AI překladové šablony s online překladem) jsou čistě datové HTTP/JSON API dotazy (odeslání textu a přijetí textové odpovědi), nikoliv spouštění vzdáleného kódu.
+- **Proč:** Veškerý spustitelný JavaScript je lokálně zabalen uvnitř `pisario-webstore-v1.12.0.zip` bez externích knihoven, CDN skriptů či `eval()`. Síťové dotazy na OpenRouter, Ollamu, LM Studio, `translate.googleapis.com` (pouze při ručním spuštění ne-AI překladové šablony s online překladem) nebo na veřejný kurzovní lístek ČNB (`api.cnb.cz` / `www.cnb.cz` při volitelném přepnutí měny statistik na CZK/EUR) jsou čistě datové HTTP/JSON/TXT dotazy, nikoliv stahování či spouštění vzdáleného kódu.
 
 ### Využití dat (*Data Usage* – zaškrtávací pole)
 
-PísařIO neprovozuje žádný server autora a nesbírá žádnou telemetrii ani analytiku. Protože však při výslovné akci uživatele odešle označený úsek textu z webové stránky napřímo do uživatelem zvoleného AI endpointu (BYOK) – případně do `translate.googleapis.com` bez cookies při ručním spuštění ne-AI překladové šablony s online zdrojem – postupujte v sekci **Data usage** takto:
+PísařIO neprovozuje žádný server autora a nesbírá žádnou telemetrii ani analytiku. Protože však při výslovné akci uživatele odešle označený úsek textu z webové stránky napřímo do uživatelem zvoleného AI endpointu (BYOK) – případně do `translate.googleapis.com` bez cookies při ručním spuštění ne-AI překladové šablony s online zdrojem – ponechte v sekci **Data usage** nastaveno:
 
 1. **Zaškrtnout pouze:**
    - **`Website content`** *(Obsah webových stránek)* – výhradně text označený uživatelem nebo obsah aktivního textového pole, přenášený jen při ručně vyvolané akci napřímo do AI endpointu zvoleného samotným uživatelem či do Google Translate Web při ne-AI online překladu (nikdy na server vývojáře).
@@ -152,23 +161,24 @@ PísařIO neprovozuje žádný server autora a nesbírá žádnou telemetrii ani
 
 ## 4. Pokyny pro kontrolory (*Reviewer / Test Instructions* – EN)
 
-Vložte do pole **Poznámky pro kontrolora / Pokyny k testování** (*Testing instructions*) na kartě Soukromí nebo Distribuce – předejdete tím zbytečnému zamítnutí kvůli chybějícím přihlašovacím údajům:
+Vložte do pole **Poznámky pro kontrolora / Pokyny k testování** (*Testing instructions*) – shrnuje i hlavní novinky v aktualizaci `v1.4.0 → v1.12.0`:
 
 ```text
-Architecture Note (BYOK – Bring Your Own Key / Local AI + Zero-Config Quick Translate):
-PísařIO is a client-side, open-source Bring-Your-Own-Key extension with NO developer account, login wall, or backend server. On fresh install, all 3 default AI profiles (Gemini 3.8 Flash, Gemini 3.5 Flash Lite on OpenRouter, and Local Ollama) start disabled with data_collection: "deny" enabled by default (and reasoningEffort: "none" on OpenRouter profiles for low latency and 70–90% cost savings on thinking models). Users either connect a local OpenAI-compatible server (Ollama at http://127.0.0.1:11434/v1 or LM Studio) or supply their own OpenRouter API key. PísařIO also includes a zero-config non-AI translation template ("Přeložit CZ ↔ EN (bez AI)") powered by Chrome's built-in on-device Translator API with optional Google Translate Web (translate.googleapis.com, credentials: "omit") fallback. Therefore, no developer test credentials are required.
+Update Note (v1.4.0 -> v1.12.0) & Architecture (BYOK / Local AI + Zero-Config Quick Translate):
+Permissions in manifest.json remain unchanged from the approved v1.4.0 release (storage, contextMenus, activeTab, scripting, declarativeNetRequestWithHostAccess + <all_urls>).
+PísařIO is a client-side, open-source Bring-Your-Own-Key extension with NO developer account, login wall, or backend server. On fresh install, all 3 default AI profiles (Gemini 3.8 Flash, Gemini 3.5 Flash Lite on OpenRouter, and Local Ollama) start disabled with data_collection: "deny" enabled by default (and reasoningEffort: "none" on OpenRouter profiles for low latency and 70-90% cost savings on thinking models). Users either connect a local OpenAI-compatible server (Ollama at http://127.0.0.1:11434/v1 or LM Studio) or supply their own OpenRouter API key. PísařIO also includes a zero-config non-AI translation template ("Přeložit CZ ↔ EN (bez AI)") powered by Chrome's built-in on-device Translator API with optional Google Translate Web (translate.googleapis.com, credentials: "omit") fallback. Therefore, no developer test credentials are required.
 
 30-Second Reviewer Walkthrough:
-1. Install the extension. The 5-step Setup Wizard (options.html?wizard=1) opens automatically on first install (and can be reopened anytime via the "Průvodce nastavením" button in the Options header).
+1. Install or update the extension. The 5-step Setup Wizard (options.html?wizard=1) opens automatically on first install (and can be reopened anytime via "Průvodce nastavením" in the Options header).
 2. Immediate Zero-Config Live Test (No API Key Needed):
-   - Open any standard webpage, select an English or Czech sentence, and trigger "Přeložit CZ ↔ EN (bez AI)" via right-click -> "PísařIO" or via the floating Selection Pill (or test it directly in Wizard Step 4 live sandbox).
-   - Observe the draggable pinned Reading Bubble ("📌") with the quick "Google ↗" link, or in-page replacement with the "↩" restore button.
-3. Inspect all core UI and security features in Options without entering any API key:
-   - Tab 1 (AI Profily & Fallback): 3 pre-configured profiles (Gemini 3.8 Flash, Gemini 3.5 Flash Lite, Local Ollama – all disabled by default with data_collection: "deny" checked by default and per-profile reasoningEffort defaulting to "none" on OpenRouter), timeouts, and automatic credential propagation across OpenRouter profiles.
-   - Tab 2 (Šablony akcí): Clean set of 5 default templates (3 active: "Psaní – úprava a doplnění", "Přeložit CZ ↔ EN (bez AI)", "Přeložit CZ ↔ EN (AI)"; 2 optional disabled: "Zpřehlednit a naformátovat", "Zkrátit a shrnout"), custom shortcuts (Alt+Q, Alt+Q+Q, Alt+C+C), and Reading Bubble vs. In-page inline translation mode.
-   - Tab 3 (AI Statistiky): Local-only usage and cost analytics stored strictly in chrome.storage.local (no texts or URLs saved).
-   - Tab 4 (Soukromí & Blacklist): Pre-populated sensitive domain blacklist and custom domain rules.
-   - Tab 5 (Záloha & Synchronizace): AES-256-GCM encrypted backup export/import, optional Chrome Sync (without plaintext API keys), and the About card.
+   - Open any standard webpage, select an English or Czech sentence, and trigger "Přeložit CZ ↔ EN (bez AI)" via the floating Selection Pill, right-click -> "PísařIO", or Wizard Step 4 live sandbox.
+   - Observe the draggable, corner-resizable, pinnable Reading Bubble ("📌") with the quick "Google ↗" link, or in-page replacement with the "↩" restore button.
+3. Inspect all 5 Options tabs without entering any API key:
+   - Tab 1 (AI Profily & Fallback): 3 pre-configured profiles (Gemini 3.8 Flash, Gemini 3.5 Flash Lite, Local Ollama – disabled by default, data_collection: "deny", per-profile reasoningEffort defaulting to "none" on OpenRouter).
+   - Tab 2 (Šablony akcí): Clean set of 5 default templates (3 active, 2 optional disabled), Rich Text / Markdown / Plain output format selector, floating Selection Pill mode, and custom multi-tap shortcuts (Alt+Q, Alt+Q+Q, Alt+C+C).
+   - Tab 3 (AI Statistiky): Local-only usage and cost analytics stored strictly in chrome.storage.local (no texts or URLs saved), optional CZK/EUR currency conversion via public CNB daily exchange rates (api.cnb.cz / www.cnb.cz, credentials: "omit", fetched only if switched from default USD), and optional on-page Nerd stats toggle (disabled by default).
+   - Tab 4 (Soukromí & Blacklist): Pre-populated sensitive domain blacklist and per-domain hidden list for the floating Selection Pill.
+   - Tab 5 (Záloha & Synchronizace): AES-256-GCM encrypted backup export/import, optional Chrome Sync (without plaintext API keys), and the About card (v1.12.0).
 4. Optional Live AI Execution Test:
    - Configure any OpenAI-compatible API endpoint + API key (e.g., OpenRouter) or a local Ollama server (http://127.0.0.1:11434/v1) in Tab 1 (or Wizard Step 2), then run any AI template in Wizard Step 4 or on a webpage (Alt+Q).
 5. Security Boundary Verification:
@@ -177,24 +187,25 @@ PísařIO is a client-side, open-source Bring-Your-Own-Key extension with NO dev
 
 ---
 
-## 5. Kontrolní seznam před kliknutím na „Odeslat ke kontrole“
+## 5. Rychlý postup aktualizace v Chrome Web Store (`v1.4.0` → `v1.12.0`)
 
-1. **Sestavení a validace balíčku:**
-   - Spusťte `node ./scripts/pack-release.mjs` a ověřte existenci `dist/pisario-webstore-v1.12.0.zip`.
-   - Zkontrolujte, že archiv obsahuje kořenový `manifest.json` verze `1.12.0` bez pole `"key"`, bez `"alarms"`, bez statického bloku `"declarative_net_request"` a bez složky `_metadata/`.
-2. **Grafické podklady:**
-   - Spusťte `node ./scripts/generate-store-assets.mjs` a ověřte všech 6 souborů v `dist/store-assets/`:
-     - `store-icon-128x128.png`
-     - `01-inline-and-bubble-1280x800.png`
-     - `02-profiles-fallback-1280x800.png`
-     - `03-templates-shortcuts-1280x800.png`
-     - `04-backup-sync-1280x800.png`
-     - `promo-small-440x280.png`
-3. **Veřejná dostupnost Zásad ochrany soukromí:**
-   - Ověřte, že odkaz `https://github.com/nosmall/PisarIO/blob/HEAD/PRIVACY.md` je veřejně přístupný (HTTP 200) a obsahuje aktuální verzi v1.12.0 bez zmínky o `alarms` a `api.github.com`.
-4. **Nahrání a vyplnění v Chrome Web Store Developer Dashboardu:**
-   - **Balíček:** nahrát `dist/pisario-webstore-v1.12.0.zip`.
-   - **Záznam v obchodě:** vložit krátký popis (127 znaků), podrobný popis, kategorii `Produktivita → Nástroje`, jazyk `Čeština`, odkazy a nahrát všech 6 PNG souborů z `dist/store-assets/`.
-   - **Postupy ochrany soukromí:** vložit *Single purpose*, přesných 5 oprávnění + `<all_urls>`, vybrat *Remote code = No*, nastavit *Data usage* (`Website content` + 3× *Limited Use*), vložit *Privacy Policy URL* a *Testing instructions* (sekce 4).
-5. **Finální kontrola a odeslání:**
-   - Zkontrolovat, že na všech záložkách svítí zelené zaškrtnutí bez varování, a kliknout na **Odeslat ke kontrole** (*Submit for review*).
+1. **Otevřít položku v Developer Dashboardu:**
+   - Přejdi do [Chrome Web Store Developer Dashboard](https://chrome.google.com/webstore/devconsole) a otevři publikovanou položku **PísařIO** (`idammmmeojiggfgmgankoanmkklcobip`).
+2. **Záložka „Balíček“ (*Package*):**
+   - Klikni na **Nahrát nový balíček** (*Upload new package*) a vyber soubor **`dist/pisario-webstore-v1.12.0.zip`**.
+   - Ověř, že Dashboard rozpoznal verzi **`1.12.0`** bez varování (žádné `"key"`, žádná nová oprávnění).
+3. **Záložka „Záznam v obchodě“ (*Store listing*):**
+   - **Podrobný popis:** nahraď starý text z `v1.4.0` novým textem ze **sekce 1** výše.
+   - **Snímky obrazovky (Screenshots):** smaž staré 4 snímky z `v1.4.0` a nahraj všech **5 nových snímků** z `dist/store-assets/`:
+     1. `01-inline-and-bubble-1280x800.png`
+     2. `02-profiles-fallback-1280x800.png`
+     3. `03-templates-shortcuts-1280x800.png`
+     4. `04-ai-stats-1280x800.png`
+     5. `05-backup-sync-1280x800.png`
+   - **Malá propagační dlaždice (*Small promo tile*):** nahraď novým `dist/store-assets/promo-small-440x280.png` (*Store icon* `store-icon-128x128.png` je stejná, není nutné měnit).
+4. **Záložka „Postupy ochrany soukromí“ (*Privacy practices*):**
+   - Zaktualizuj texty pro **Single purpose**, zdůvodnění oprávnění (`storage`, `activeTab`, `scripting`, `<all_urls>`) a **Testing instructions** ze **sekcí 2 a 4** výše (obsahují Rychlý překlad bez AI i volitelné načtení kurzu ČNB).
+   - Ověř, že *Remote code = No*, *Data usage = Website content*, všechna 3 prohlášení *Limited Use* jsou zaškrtnutá a *Privacy Policy URL* směřuje na `https://github.com/nosmall/PisarIO/blob/HEAD/PRIVACY.md` (už obsahuje v1.12.0).
+5. **Uložit a odeslat ke kontrole:**
+   - Klikni na **Uložit koncept** (*Save draft*), zkontroluj zelené fajfky u všech záložek a klikni na **Odeslat ke kontrole** (*Submit for review*).
+   - Poznámka: Protože oprávnění zůstávají beze změny oproti schválené `v1.4.0`, aktualizace obvykle projde výrazně rychleji než první schválení a stávajícím uživatelům se aktualizuje automaticky.
