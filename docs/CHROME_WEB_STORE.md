@@ -77,7 +77,7 @@ MAXIMÁLNÍ SOUKROMÍ (BYOK – BRING YOUR OWN KEY)
 
 ### Grafické podklady (`dist/store-assets/`)
 
-Vygenerujte spuštěním `node ./scripts/generate-store-assets.mjs` (celkem **7 souborů**: ikona + maximální sada 5 snímků obrazovky + malá propagační dlaždice):
+Vygenerujte spuštěním `node ./scripts/generate-store-assets.mjs` (celkem **8 souborů**: ikona + maximální sada 5 snímků obrazovky + malá a marquee propagační dlaždice):
 
 | Soubor v `dist/store-assets/` | Rozměry | Formát | Pole v Chrome Web Store |
 | :--- | :--- | :--- | :--- |
@@ -88,6 +88,7 @@ Vygenerujte spuštěním `node ./scripts/generate-store-assets.mjs` (celkem **7 
 | `04-ai-stats-1280x800.png` | `1280×800 px` | 24-bit RGB PNG (bez alfy) | Snímek obrazovky #4 (AI Statistiky, kurz ČNB v CZK, Nerd stats & rozpad modelů) |
 | `05-backup-sync-1280x800.png` | `1280×800 px` | 24-bit RGB PNG (bez alfy) | Snímek obrazovky #5 (Chrome Sync, E2E trezor, AES-256-GCM záloha & v1.12.2) |
 | `promo-small-440x280.png` | `440×280 px` | 24-bit RGB PNG (bez alfy) | Malá propagační dlaždice (*Small promo tile*) |
+| `promo-marquee-1400x560.png` | `1400×560 px` | 24-bit RGB PNG (bez alfy) | Propagační dlaždice pro poutač (*Marquee promo tile*, volitelné) |
 
 ---
 
@@ -161,28 +162,14 @@ PísařIO neprovozuje žádný server autora a nesbírá žádnou telemetrii ani
 
 ## 4. Pokyny pro kontrolory (*Reviewer / Test Instructions* – EN)
 
-Vložte do pole **Poznámky pro kontrolora / Pokyny k testování** (*Testing instructions*) – shrnuje i hlavní novinky v aktualizaci `v1.4.0 → v1.12.2`:
+Vložte do pole **Poznámky pro kontrolora / Pokyny k testování** (*Testing instructions*, limit 500 znaků) – shrnuje aktualizaci `v1.4.0 → v1.12.2`:
 
 ```text
-Update Note (v1.4.0 -> v1.12.2) & Architecture (BYOK / Local AI + Zero-Config Quick Translate):
-Permissions in manifest.json remain unchanged from the approved v1.4.0 release (storage, contextMenus, activeTab, scripting, declarativeNetRequestWithHostAccess + <all_urls>).
-PísařIO is a client-side, open-source Bring-Your-Own-Key extension with NO developer account, login wall, or backend server. On fresh install, all 3 default AI profiles (Gemini 3.8 Flash, Gemini 3.5 Flash Lite on OpenRouter, and Local Ollama) start disabled with data_collection: "deny" enabled by default (and reasoningEffort: "none" on OpenRouter profiles for low latency and 70-90% cost savings on thinking models). Users either connect a local OpenAI-compatible server (Ollama at http://127.0.0.1:11434/v1 or LM Studio) or supply their own OpenRouter API key. PísařIO also includes a zero-config non-AI translation template ("Přeložit CZ ↔ EN (bez AI)") powered by Chrome's built-in on-device Translator API with optional Google Translate Web (translate.googleapis.com, credentials: "omit") fallback. Therefore, no developer test credentials are required.
+Update v1.4.0->v1.12.2 (same permissions). Client-side BYOK/local-AI extension: no login, backend, or test credentials needed. Default AI profiles start disabled.
 
-30-Second Reviewer Walkthrough:
-1. Install or update the extension. The 5-step Setup Wizard (options.html?wizard=1) opens automatically on first install (and can be reopened anytime via "Průvodce nastavením" in the Options header).
-2. Immediate Zero-Config Live Test (No API Key Needed):
-   - Open any standard webpage, select an English or Czech sentence, and trigger "Přeložit CZ ↔ EN (bez AI)" via the floating Selection Pill, right-click -> "PísařIO", or Wizard Step 4 live sandbox.
-   - Observe the draggable, corner-resizable, pinnable Reading Bubble ("📌") with the quick "Google ↗" link, or in-page replacement with the "↩" restore button.
-3. Inspect all 5 Options tabs without entering any API key:
-   - Tab 1 (AI Profily & Fallback): 3 pre-configured profiles (Gemini 3.8 Flash, Gemini 3.5 Flash Lite, Local Ollama – disabled by default, data_collection: "deny", per-profile reasoningEffort defaulting to "none" on OpenRouter).
-   - Tab 2 (Šablony akcí): Clean set of 5 default templates (3 active, 2 optional disabled), Rich Text / Markdown / Plain output format selector, floating Selection Pill mode, and custom multi-tap shortcuts (Alt+Q, Alt+Q+Q, Alt+C+C).
-   - Tab 3 (AI Statistiky): Local-only usage and cost analytics stored strictly in chrome.storage.local (no texts or URLs saved), optional CZK/EUR currency conversion via public CNB daily exchange rates (api.cnb.cz / www.cnb.cz, credentials: "omit", at most once per day, fetched only if switched from default USD in AI Statistics or when on-page Nerd stats are enabled with CZK/EUR), and optional on-page Nerd stats toggle (disabled by default).
-   - Tab 4 (Soukromí & Blacklist): Pre-populated sensitive domain blacklist and per-domain hidden list for the floating Selection Pill.
-   - Tab 5 (Záloha & Synchronizace): AES-256-GCM encrypted backup export/import, optional Chrome Sync (without plaintext API keys), and the About card (v1.12.2).
-4. Optional Live AI Execution Test:
-   - Configure any OpenAI-compatible API endpoint + API key (e.g., OpenRouter) or a local Ollama server (http://127.0.0.1:11434/v1) in Tab 1 (or Wizard Step 2), then run any AI template in Wizard Step 4 or on a webpage (Alt+Q).
-5. Security Boundary Verification:
-   - Attempting to invoke PísařIO inside a password field (type="password"), credit card field (autocomplete="cc-*"), or a blacklisted domain is blocked automatically.
+Zero-config test (no API key): select text on any page and run "Přeložit CZ ↔ EN (bez AI)" via the Selection Pill, right-click -> PísařIO, or Wizard Step 4 sandbox (Chrome on-device Translator + cookie-less Google Translate fallback).
+
+Optional AI: add OpenRouter key or local Ollama in Options.
 ```
 
 ---
@@ -203,6 +190,7 @@ PísařIO is a client-side, open-source Bring-Your-Own-Key extension with NO dev
      4. `04-ai-stats-1280x800.png`
      5. `05-backup-sync-1280x800.png`
    - **Malá propagační dlaždice (*Small promo tile*):** nahraď novým `dist/store-assets/promo-small-440x280.png` (*Store icon* `store-icon-128x128.png` je stejná, není nutné měnit).
+   - **Propagační dlaždice pro poutač (*Marquee promo tile*, volitelné):** volitelně nahraj `dist/store-assets/promo-marquee-1400x560.png`.
 4. **Záložka „Postupy ochrany soukromí“ (*Privacy practices*):**
    - Zaktualizuj texty pro **Single purpose**, zdůvodnění oprávnění (`storage`, `activeTab`, `scripting`, `<all_urls>`) a **Testing instructions** ze **sekcí 2 a 4** výše (obsahují Rychlý překlad bez AI i volitelné načtení kurzu ČNB).
    - Ověř, že *Remote code = No*, *Data usage = Website content*, všechna 3 prohlášení *Limited Use* jsou zaškrtnutá a *Privacy Policy URL* směřuje na `https://github.com/nosmall/PisarIO/blob/HEAD/PRIVACY.md` (už obsahuje v1.12.2).

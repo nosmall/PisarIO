@@ -80,7 +80,7 @@ node ./scripts/generate-store-assets.mjs
 Výstupy skriptů ve složce `dist/` (ignorována v Gitu):
 - `dist/pisario-webstore-v1.12.2.zip` – produkční balíček pro **Google Chrome Web Store** (kořenový `manifest.json` automaticky bez pole `"key"` a bez `_metadata/`).
 - `dist/pisario-github-v1.12.2.zip` + `dist/SHA256SUMS.txt` – přílohy pro **GitHub Release** (`v1.12.2`) se stabilním vývojářským `"key"`.
-- `dist/store-assets/` – ikona obchodu `store-icon-128x128.png` (`96×96` + `16 px` průhledný okraj), 5× snímky obrazovky `1280×800` a propagační dlaždice `promo-small-440x280.png` ve striktním 24-bit RGB PNG formátu bez alfa kanálu.
+- `dist/store-assets/` – ikona obchodu `store-icon-128x128.png` (`96×96` + `16 px` průhledný okraj), 5× snímky obrazovky `1280×800`, malá propagační dlaždice `promo-small-440x280.png` a marquee poutač `promo-marquee-1400x560.png` ve striktním 24-bit RGB PNG formátu bez alfa kanálu.
 
 ---
 

@@ -10,6 +10,7 @@
  *   4. 04-ai-stats-1280x800.png            (1280x800, 24-bit RGB PNG)
  *   5. 05-backup-sync-1280x800.png         (1280x800, 24-bit RGB PNG)
  *   6. promo-small-440x280.png             (440x280, 24-bit RGB PNG)
+ *   7. promo-marquee-1400x560.png          (1400x560, 24-bit RGB PNG)
  */
 import fs from "node:fs";
 import http from "node:http";
@@ -31,6 +32,7 @@ import {
   buildDemoFxState,
   buildDemoOptionsSettings,
   buildDemoUsageStats,
+  buildMarqueeTileHtml,
   buildPromoTileHtml
 } from "./store-assets-fixtures.mjs";
 
@@ -40,10 +42,12 @@ const SCREENSHOT_W = 1280;
 const SCREENSHOT_H = 800;
 const PROMO_W = 440;
 const PROMO_H = 280;
+const MARQUEE_W = 1400;
+const MARQUEE_H = 560;
 
 const LEGACY_ASSET_FILES = ["04-backup-sync-1280x800.png"];
 
-async function startAssetDemoServer(extDir, promoHtml) {
+async function startAssetDemoServer(extDir, promoHtml, marqueeHtml) {
   const root = path.resolve(extDir);
   const articleHtml = buildArticleDemoHtml();
 
@@ -57,6 +61,11 @@ async function startAssetDemoServer(extDir, promoHtml) {
     if (clean === "/promo.html") {
       res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
       res.end(promoHtml);
+      return;
+    }
+    if (clean === "/promo-marquee.html") {
+      res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+      res.end(marqueeHtml);
       return;
     }
     const rel = clean.replace(/^\/+/, "");
@@ -101,7 +110,11 @@ async function captureExactRgb24Png(session, width, height) {
 
 async function captureArticleAndPromo(chromePath, extDir, storeIconPng, outDir) {
   const iconDataUri = `data:image/png;base64,${storeIconPng.toString("base64")}`;
-  const server = await startAssetDemoServer(extDir, buildPromoTileHtml(iconDataUri));
+  const server = await startAssetDemoServer(
+    extDir,
+    buildPromoTileHtml(iconDataUri),
+    buildMarqueeTileHtml(iconDataUri)
+  );
 
   try {
     const articleSession = await launchTestPageSession(chromePath, `${server.origin}/demo-article.html`);
@@ -217,6 +230,20 @@ async function captureArticleAndPromo(chromePath, extDir, storeIconPng, outDir) 
       fs.writeFileSync(path.join(outDir, "promo-small-440x280.png"), promoPng);
     } finally {
       await promoSession.close();
+    }
+
+    const marqueeSession = await launchTestPageSession(chromePath, `${server.origin}/promo-marquee.html`);
+    try {
+      await marqueeSession.send("Emulation.setDeviceMetricsOverride", {
+        width: MARQUEE_W,
+        height: MARQUEE_H,
+        deviceScaleFactor: 1,
+        mobile: false
+      });
+      const marqueePng = await captureExactRgb24Png(marqueeSession, MARQUEE_W, MARQUEE_H);
+      fs.writeFileSync(path.join(outDir, "promo-marquee-1400x560.png"), marqueePng);
+    } finally {
+      await marqueeSession.close();
     }
   } finally {
     await server.close();
@@ -432,7 +459,8 @@ export async function generateStoreAssets({
     "03-templates-shortcuts-1280x800.png",
     "04-ai-stats-1280x800.png",
     "05-backup-sync-1280x800.png",
-    "promo-small-440x280.png"
+    "promo-small-440x280.png",
+    "promo-marquee-1400x560.png"
   ];
 
   const assets = fileNames.map((fileName) => {

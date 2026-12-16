@@ -216,11 +216,11 @@ describe("pack-release.mjs - GitHub & Chrome Web Store ZIP balíčky + pre-pack 
 });
 
 describe("generate-store-assets.mjs - Chrome Web Store grafika a 24-bit RGB PNG konverze", () => {
-  it("vygeneruje všech 7 podkladů s přesnými rozměry a striktně 24-bit RGB (colorType === 2)", async () => {
+  it("vygeneruje všech 8 podkladů s přesnými rozměry a striktně 24-bit RGB (colorType === 2)", async () => {
     const tmpOut = fs.mkdtempSync(path.join(os.tmpdir(), "pisario-v14-assets-"));
     try {
       const report = await generateStoreAssets({ rootDir: ROOT_DIR, outDir: tmpOut });
-      assert.equal(report.assets.length, 7);
+      assert.equal(report.assets.length, 8);
 
       const expectedSpec = [
         { fileName: "store-icon-128x128.png", width: 128, height: 128, colorType: 6 },
@@ -229,7 +229,8 @@ describe("generate-store-assets.mjs - Chrome Web Store grafika a 24-bit RGB PNG 
         { fileName: "03-templates-shortcuts-1280x800.png", width: 1280, height: 800, colorType: 2 },
         { fileName: "04-ai-stats-1280x800.png", width: 1280, height: 800, colorType: 2 },
         { fileName: "05-backup-sync-1280x800.png", width: 1280, height: 800, colorType: 2 },
-        { fileName: "promo-small-440x280.png", width: 440, height: 280, colorType: 2 }
+        { fileName: "promo-small-440x280.png", width: 440, height: 280, colorType: 2 },
+        { fileName: "promo-marquee-1400x560.png", width: 1400, height: 560, colorType: 2 }
       ];
 
       for (const spec of expectedSpec) {

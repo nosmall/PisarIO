@@ -139,6 +139,282 @@ export function buildPromoTileHtml(iconDataUri) {
 </html>`;
 }
 
+export function buildMarqueeTileHtml(iconDataUri) {
+  return `<!doctype html>
+<html lang="cs">
+<head>
+  <meta charset="UTF-8" />
+  <title>PísařIO Marquee Promo Tile</title>
+  <style>
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 1400px;
+      height: 560px;
+      overflow: hidden;
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    }
+    .marquee {
+      position: relative;
+      width: 1400px;
+      height: 560px;
+      padding: 64px 72px;
+      display: grid;
+      grid-template-columns: 1.15fr 0.85fr;
+      gap: 56px;
+      align-items: center;
+      color: #ffffff;
+      background:
+        radial-gradient(circle at 86% 18%, rgba(96, 165, 250, 0.34), transparent 46%),
+        radial-gradient(circle at 12% 92%, rgba(37, 99, 235, 0.36), transparent 52%),
+        linear-gradient(135deg, #0f172a 0%, #172554 52%, #1d4ed8 100%);
+    }
+    .grid-bg {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      background-image:
+        linear-gradient(rgba(255, 255, 255, 0.05) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(255, 255, 255, 0.05) 1px, transparent 1px);
+      background-size: 32px 32px;
+    }
+    .left-col {
+      position: relative;
+      z-index: 1;
+      display: flex;
+      flex-direction: column;
+      gap: 22px;
+    }
+    .brand-row {
+      display: flex;
+      align-items: center;
+      gap: 20px;
+    }
+    .icon-frame {
+      width: 88px;
+      height: 88px;
+      border-radius: 22px;
+      flex-shrink: 0;
+      background: rgba(255, 255, 255, 0.12);
+      border: 1px solid rgba(255, 255, 255, 0.24);
+      box-shadow: 0 14px 32px rgba(15, 23, 42, 0.38);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .icon-frame img {
+      width: 80px;
+      height: 80px;
+      display: block;
+    }
+    .brand-title-wrap h1 {
+      margin: 0;
+      font-size: 60px;
+      font-weight: 800;
+      letter-spacing: -0.03em;
+      line-height: 1.02;
+      color: #ffffff;
+    }
+    .version-pill {
+      display: inline-block;
+      margin-top: 10px;
+      padding: 4px 12px;
+      border-radius: 999px;
+      background: rgba(96, 165, 250, 0.22);
+      border: 1px solid rgba(147, 197, 253, 0.42);
+      font-size: 13.5px;
+      font-weight: 600;
+      color: #dbeafe;
+    }
+    .headline {
+      margin: 0;
+      font-size: 32px;
+      font-weight: 700;
+      line-height: 1.24;
+      letter-spacing: -0.015em;
+      color: #f8fafc;
+    }
+    .subtitle {
+      margin: 0;
+      font-size: 18px;
+      line-height: 1.5;
+      color: #cbd5e1;
+      max-width: 660px;
+    }
+    .chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-top: 4px;
+    }
+    .chip {
+      padding: 8px 14px;
+      border-radius: 10px;
+      background: rgba(15, 23, 42, 0.45);
+      border: 1px solid rgba(191, 219, 254, 0.28);
+      font-size: 13.5px;
+      font-weight: 600;
+      color: #e0f2fe;
+    }
+    .right-col {
+      position: relative;
+      z-index: 1;
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+    }
+    .source-card {
+      padding: 18px 22px;
+      border-radius: 16px;
+      background: rgba(255, 255, 255, 0.96);
+      color: #1e293b;
+      box-shadow: 0 18px 40px rgba(15, 23, 42, 0.34);
+      border: 1px solid rgba(255, 255, 255, 0.6);
+    }
+    .source-label {
+      font-size: 11.5px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: #64748b;
+      margin-bottom: 8px;
+    }
+    .source-text {
+      margin: 0;
+      font-size: 15.5px;
+      line-height: 1.52;
+      color: #0f172a;
+    }
+    .selected-hl {
+      background: rgba(37, 99, 235, 0.16);
+      border-bottom: 2px solid #2563eb;
+      padding: 1px 3px;
+      border-radius: 4px;
+    }
+    .bubble-card {
+      padding: 18px 22px;
+      border-radius: 16px;
+      background: #ffffff;
+      color: #0f172a;
+      box-shadow: 0 24px 52px rgba(15, 23, 42, 0.48);
+      border: 1px solid #cbd5e1;
+      margin-left: 22px;
+    }
+    .bubble-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding-bottom: 12px;
+      border-bottom: 1px solid #e2e8f0;
+    }
+    .bubble-title {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 14px;
+      font-weight: 700;
+      color: #0f172a;
+    }
+    .bubble-dot {
+      width: 9px;
+      height: 9px;
+      border-radius: 999px;
+      background: #2563eb;
+    }
+    .bubble-actions {
+      display: flex;
+      gap: 6px;
+    }
+    .bubble-btn {
+      padding: 3px 9px;
+      border-radius: 7px;
+      background: #f1f5f9;
+      border: 1px solid #cbd5e1;
+      font-size: 12px;
+      font-weight: 600;
+      color: #334155;
+    }
+    .bubble-body {
+      margin: 14px 0;
+      font-size: 15.5px;
+      line-height: 1.55;
+      color: #0f172a;
+    }
+    .bubble-foot {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding-top: 10px;
+      border-top: 1px solid #e2e8f0;
+      font-size: 12px;
+      color: #475569;
+    }
+    .foot-tag {
+      padding: 3px 8px;
+      border-radius: 6px;
+      background: #eff6ff;
+      color: #1d4ed8;
+      font-weight: 600;
+    }
+    .foot-stats {
+      color: #475569;
+      font-weight: 500;
+    }
+    .foot-link {
+      color: #2563eb;
+      font-weight: 600;
+    }
+  </style>
+</head>
+<body>
+  <div class="marquee">
+    <div class="grid-bg"></div>
+    <div class="left-col">
+      <div class="brand-row">
+        <div class="icon-frame"><img src="${iconDataUri}" alt="PísařIO" /></div>
+        <div class="brand-title-wrap">
+          <h1>PísařIO</h1>
+          <span class="version-pill">Chrome • MV3 • Open Source</span>
+        </div>
+      </div>
+      <h2 class="headline">AI korektura a rychlý překlad přímo na webu</h2>
+      <p class="subtitle">Lokální Ollama / LM Studio, OpenRouter i 100% offline překlad jedním klikem.</p>
+      <div class="chips">
+        <span class="chip">Alt+Q &amp; Pilulka</span>
+        <span class="chip">Čtecí bublina</span>
+        <span class="chip">AES-256-GCM</span>
+        <span class="chip">Zero Telemetry</span>
+      </div>
+    </div>
+    <div class="right-col">
+      <div class="source-card">
+        <div class="source-label">Vybraný text na stránce</div>
+        <p class="source-text"><span class="selected-hl">Local-first browser extensions can check grammar and translate text right on the page with full privacy.</span></p>
+      </div>
+      <div class="bubble-card">
+        <div class="bubble-head">
+          <div class="bubble-title"><span class="bubble-dot"></span>Přeložit CZ ↔ EN (bez AI)</div>
+          <div class="bubble-actions">
+            <span class="bubble-btn">📌</span>
+            <span class="bubble-btn">↩ Nahradit</span>
+          </div>
+        </div>
+        <p class="bubble-body">Lokální rozšíření prohlížeče dokážou zkontrolovat pravopis a přeložit text přímo na stránce s plným soukromím.</p>
+        <div class="bubble-foot">
+          <span class="foot-tag">Chrome lokální • offline</span>
+          <span class="foot-stats">0,01 Kč • 218 tok • 0,5 s</span>
+          <span class="foot-link">Google ↗</span>
+        </div>
+      </div>
+    </div>
+  </div>
+</body>
+</html>`;
+}
+
 export function buildDemoOptionsSettings() {
   const templates = cloneDefaultTemplates().map((tpl) => {
     if (tpl.id === "quick-translate-cz-en") {
