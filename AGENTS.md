@@ -7,7 +7,10 @@ Tato pravidla platí pro všechny úpravy v repozitáři **PísařIO** (`pisario
 * Zkontroluj a udržuj synchronizovanou verzi na těchto místech:
   1. `pisario-extension/manifest.json` (`"version"`) – jediný zdroj pravdy za běhu.
   2. `pisario-extension/src/options/options.html` (výchozí text v `#app-version-badge` a `#about-version`).
-  3. `README.md` (nadpis a příklady názvů ZIP balíčků při vydání verze).
+  3. `pisario-extension/src/options/options.js` (fallback řetězec v `renderAppVersion`).
+  4. `README.md` (nadpis a příklady názvů ZIP balíčků při vydání verze).
+  5. `PRIVACY.md` (hlavička aktualizace a verze).
+  6. `docs/CHROME_WEB_STORE.md` (nadpis, názvy balíčků a pokyny pro kontrolory).
 * Při vydání nové verze také přegeneruj archivy v `dist/` pomocí `node ./scripts/pack-release.mjs`.
 
 ## 2. Distribuce a Manifest V3 (Chrome Web Store)
@@ -18,6 +21,7 @@ Tato pravidla platí pro všechny úpravy v repozitáři **PísařIO** (`pisario
 ## 3. Kvalita kódu, bezpečnost a typografie
 * **Zero runtime dependencies:** Žádné externí balíčky ani bundlery v `pisario-extension/`.
 * **Bezpečnost DOM:** Nikdy nepoužívej `innerHTML`, `outerHTML`, `eval`, `new Function` ani inline event handlery. Čitelné API klíče zůstávají výhradně v `chrome.storage.local` (nikdy v `chrome.storage.sync` ani v `pisario_shortcuts_index`).
+* **Zámek nastavení (`SETTINGS_IO_LOCK`):** Uvnitř `SETTINGS_IO_LOCK` (`withSettingsLock` / `updateSettings` / `withSyncLock`) nikdy nevolej sync push (`pushSettingsToSync`) ani jinou zamčenou funkci – Web Locks (`navigator.locks`) nejsou reentrantní a způsobily by deadlock.
 * **Modularita:** Tvrdý strop **750 řádků** na zdrojový soubor (`options.css` je blízko stropu – nové komponenty přidávej do `options-components.css` nebo samostatných modulů).
 * **Typografie:** V kódu, UI i dokumentaci nepoužívej dlouhou pomlčku (em-dash U+2014). V titulcích používej středovou tečku `•` (`Nastavení • PísařIO`), v textu kratší pomlčku `–`.
 
